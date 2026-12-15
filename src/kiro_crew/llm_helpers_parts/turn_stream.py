@@ -135,31 +135,69 @@ def _call_fingerprint(event: LLMEvent) -> str:
     return hashlib.sha256(subject.encode("utf-8", "surrogatepass")).hexdigest()
 
 
+def _requested_tool(event: LLMEvent, classify: Callable[[Any], str]) -> str:
+    """The tool a permission request calls, from the harness-stamped identity,
+    with its kind and the batch guard's read/write class (*classify*), so a
+    deferred write is taken as resent only by a later call of that tool and class."""
+    try:
+        identity = (
+            getattr(event, "mcp_server_name", "") or "",
+            getattr(event, "harness_builtin_tool", "") or getattr(event, "tool_name", "") or "",
+            getattr(event, "harness_tool_id", "") or "",
+        )
+        key = repr((*identity, event.tool_kind or "", classify(event))) if any(identity) else ""
+    except Exception:
+        key = ""
+    # No stamped identity: only an identical resend retires a deferral of it.
+    return key or f"unidentified:{next(_UNFINGERPRINTED)}"
+
+
 def _without_retried_stalls(
-    decisions: list[tuple[str, bool, bool, str, bool, str]],
+    decisions: list[tuple[str, bool, bool, str, bool, str, bool, str]],
 ) -> list[tuple[str, bool, bool, str, bool]]:
-    """The attempt's gate decisions minus each resolver stall a later identical
-    call retried and got approved.
+    """The attempt's gate decisions minus each resolver stall or batch-guard
+    deferral a later approved call stands in for.
 
     A stall is the path gate refusing WITHOUT judging the path, and its refusal
-    tells the model to retry the same call. When that retry is approved the work
-    happened, so reporting the stall would count a call the turn did not lose.
-    One approval retires one stall. A stall with no approved identical call after
-    it is reported as before.
+    tells the model to retry the same call, so only a later identical approved
+    call retires it: that retry did the work. A deferral is the batch write
+    guard holding a call back until the rest of its batch has returned; the
+    model is told to send it again then, often with a value it had to wait for
+    filled in, so its identical approved resend retires it, or else a later
+    approved call of the same tool and class (``_requested_tool``). One
+    approval retires one stall, or one deferred call however often it was
+    deferred; stalls claim theirs first, then deferrals their identical
+    resends, then same-tool ones. A refusal with no such approval after it is
+    still reported.
     """
     from kiro_crew.security import is_unverifiable_path_refusal
 
-    stalls: set[int] = set()
+    retired: set[int] = set()
     retries: set[int] = set()
-    for i, (_title, approved, blocked, reason, _hook_refused, fingerprint) in enumerate(decisions):
-        if approved or not blocked or not is_unverifiable_path_refusal(reason.lstrip()):
+    resent_at: dict[str, int] = {}
+    order = sorted(range(len(decisions)), key=lambda k: decisions[k][6])
+    for i, exact in [(k, True) for k in order] + [(k, False) for k in order if decisions[k][6]]:
+        if i in retired:
+            continue
+        _title, approved, blocked, reason, _hook, fingerprint, deferred, tool = decisions[i]
+        if approved:
+            continue
+        if deferred and resent_at.get(fingerprint, -1) > i:
+            retired.add(i)
+            continue
+        if not deferred and (not blocked or not is_unverifiable_path_refusal(reason.lstrip())):
             continue
         for j in range(i + 1, len(decisions)):
-            if j not in retries and decisions[j][1] and decisions[j][5] == fingerprint:
-                stalls.add(i)
+            later = decisions[j]
+            if j in retries or not later[1]:
+                continue
+            if (later[5] == fingerprint) if exact else (later[7] == tool):
+                retired.add(i)
                 retries.add(j)
+                if deferred:
+                    resent_at[fingerprint] = j
                 break
-    return [entry[:5] for k, entry in enumerate(decisions) if k not in stalls]
+    return [entry[:5] for k, entry in enumerate(decisions) if k not in retired]
 
 
 def _join_continued(before: str, after: str) -> str:
@@ -432,6 +470,8 @@ async def stream_and_collect(
             if on_chunk:
                 on_chunk(held)
 
+    # The batch guard's read/write class, read on the first gated request.
+    guard_class: Callable[[Any], str] | None = None
     while True:
         result_text = ""
         # A refusal hop's cut in this prompt's text. What it cut still streamed, so
@@ -457,9 +497,11 @@ async def stream_and_collect(
         # abandoned attempt describe work the final turn never did. Committing them
         # would let a refusal from a discarded attempt outvote a clean retry and fail
         # a healthy job.
-        # Each entry also carries the request's fingerprint, read only to drop a
-        # resolver stall its identical retry got through (``_without_retried_stalls``).
-        gate_this_attempt: list[tuple[str, bool, bool, str, bool, str]] = []
+        # Each entry also carries the request's fingerprint, whether the batch
+        # guard deferred it and the tool it calls, read only to drop a resolver
+        # stall or a deferral a later approved call stands in for
+        # (``_without_retried_stalls``).
+        gate_this_attempt: list[tuple[str, bool, bool, str, bool, str, bool, str]] = []
         # Tool calls that reached the gate, and tool calls that actually ran.
         # A tool auto-approved upstream never raises a permission request, so it
         # executes without a gate decision: correlating the two by
@@ -596,6 +638,10 @@ async def stream_and_collect(
                             ),
                         )
                     if on_tool_gate:
+                        if guard_class is None:
+                            from kiro_crew.agent_sdk import batch_guard_classifier
+
+                            guard_class = await batch_guard_classifier()
                         _mech, _why = _decision[-1][1:] if _decision else ("", "")
                         gate_this_attempt.append(
                             (
@@ -605,6 +651,8 @@ async def stream_and_collect(
                                 _why,
                                 _mech == "spec_hook_refused",
                                 _call_fingerprint(event),
+                                _mech == "batch_write_guard",
+                                _requested_tool(event, guard_class),
                             )
                         )
                         if event.tool_call_id:
@@ -635,13 +683,15 @@ async def stream_and_collect(
                             metadata={"max_turns": max_turns, "count": tool_call_count},
                         )
                         break
-                    # Fire PreToolUse hooks for auto-approved tools (informational only)
+                    # The call as issued, not a verdict: this frame comes before
+                    # the call's permission request, whose decision row
+                    # _resolve_permission writes.
                     _sel().log_tool_invocation(
                         session_key="",
                         source="llm_helpers",
                         tool_name=event.title,
                         tool_kind=event.tool_kind,
-                        outcome="auto_approved",
+                        outcome="invoked",
                     )
                     # The turn's own session names the caller, so a bot- or
                     # folder-scoped hook is judged for this turn (a cron job's

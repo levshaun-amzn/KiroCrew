@@ -234,6 +234,19 @@ def batch_guard_refusal_outcome(reason: str | None) -> tuple[str, dict[str, str]
     return refusal_outcome(reason)
 
 
+async def batch_guard_classifier() -> Callable[[Any], str]:
+    """The batch write guard's read/write class of a tool-call event, as the guard
+    judges it: with this install's ``hooks.batch_write_guard_commands``, read once
+    off the event loop. Imported lazily, as above."""
+    import asyncio
+    import functools
+
+    from kiro_crew.acp.batch_guard import classify, guard_settings
+
+    _enabled, extra = await asyncio.to_thread(guard_settings)
+    return functools.partial(classify, extra_write_commands=extra)
+
+
 def mcp_call_arguments(event: Any, server: str, tool: str) -> dict[str, Any]:
     """The arguments of an MCP call to *server*/*tool*, read through the harness
     envelopes (``{tool_id, arguments}``, Codex's ``{server, tool, arguments}``) only
@@ -305,6 +318,7 @@ __all__ = [
     "take_batch_guard_refusal",
     "take_floor_refusal",
     "batch_guard_refusal_outcome",
+    "batch_guard_classifier",
     "mcp_call_arguments",
     "cached_mcp_tool_names",
     "harness_id_tool_name",

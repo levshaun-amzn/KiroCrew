@@ -213,6 +213,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         _call_fingerprint,
         _discard_failed_prompt,
         _join_continued,
+        _requested_tool,
         _without_retried_stalls,
         stream_and_collect,
         stream_and_collect_json,

@@ -70,8 +70,8 @@ class _GateTally:
     arrive unapproved, but they describe the policy state or an absent approver
     rather than a defect in the job — and a job's failure counter drives
     auto-pause, which is durable. Such calls are counted in ``unresolved`` and
-    the first few kept with their reasons in ``unresolved_calls``, so a run in
-    which none of them ran can name them. A call blocked because a policy
+    the first few kept with their reasons in ``unresolved_calls``, so the run
+    can name them, whether or not another call ran. A call blocked because a policy
     refused to run a spec hook is one of them, and is also counted in
     ``hook_refused`` and kept in ``hook_refused_calls``: that hook never ran,
     so it blocks the same calls on every run however the model adapts.
@@ -82,7 +82,8 @@ class _GateTally:
     call's work simply never happened, and the only record of it was the SEL
     audit row. ``all_blocked`` decides the FAILURE budget; ``partially_blocked``,
     ``none_approved`` and ``hook_refused_some`` decide whether the run's status
-    and its delivery name the refusal.
+    and its delivery name the refusal. A ``clean`` run with an unresolved call
+    keeps its status and names that call in its delivery only.
     """
 
     # How many calls of each kind (refused, unresolved, refused hook) are kept
@@ -178,14 +179,18 @@ class _GateTally:
         line it can appear in. The cut comes after :func:`display_safe`, so it
         cannot split a credential the redactor would have matched whole. First
         reason line only: it is the rule; later lines are operator notes and
-        diagnostics.
+        diagnostics. A zero-width break in each ``![`` keeps a field literal
+        text, so a channel's upload extraction never takes it for an image.
         """
         from kiro_crew.cron_history import keep_ends
+
+        def _literal(text: str) -> str:
+            return display_safe(text).replace("![", "!\u200b[")
 
         if len(calls) < self._NAMED_CALLS:
             rule = (reason or "").strip().split("\n", 1)[0].strip()
             cap = _CRON_FAILURE_DETAIL_CAP
-            calls.append((keep_ends(display_safe(title), cap), display_safe(rule)[:cap]))
+            calls.append((keep_ends(_literal(title), cap), _literal(rule)[:cap]))
 
     def _empty_reply_text(self, count: str) -> str:
         """The empty-reply shape this tally names, with *count* in the count slot.
@@ -307,7 +312,10 @@ class _GateTally:
         tell which rule fired or whether it was the right one. A run in which
         no call was approved (``none_approved``) names its unresolved calls
         the same way, with "not approved" for a rejected or timed-out approval,
-        which records no reason. A run that lost calls to a hook a policy
+        which records no reason. A ``clean`` run with an unresolved call names
+        those calls the same way, under ``N of M tool call(s) did not run``;
+        only the delivered result reads that line, never ``last_error``. A run
+        that lost calls to a hook a policy
         refused to run while another call ran (``hook_refused_some``) names
         those calls alone, each with the hook and the refusal. A partially
         blocked run that also lost such calls names them after its
@@ -339,10 +347,14 @@ class _GateTally:
             return (head + named)[: cap - len(more)] + more
 
         hook_head = "tool call(s) blocked because policy refused to run a hook: "
+        unresolved = [(t, r or "not approved") for t, r in self.unresolved_calls]
         if self.none_approved:
             head = f"none of {self.unresolved} tool call(s) ran, all refused or not approved: "
-            calls = [(t, r or "not approved") for t, r in self.unresolved_calls]
-            return _summary(head, calls, self.unresolved)
+            return _summary(head, unresolved, self.unresolved)
+        if self.clean:
+            n, total = self.unresolved, self.approved + self.unresolved
+            head = f"{n} of {total} tool call(s) did not run, refused or not approved: "
+            return _summary(head, unresolved, n)
         if self.hook_refused_some:
             head = f"{self.hook_refused} of {self.approved + self.unresolved} {hook_head}"
             return _summary(head, self.hook_refused_calls, self.hook_refused)
@@ -380,13 +392,18 @@ def _annotate_partial_block(result_text: str, tally: _GateTally) -> str:
     security-blocked (``none_approved``) is prefixed the same way, naming its
     unresolved calls, and so is a run that lost calls to a hook a policy refused
     to run while another call ran (``hook_refused_some``), naming those calls.
-    A fully blocked run is not annotated: its verdict is a
-    failure alert in its own right, and a tool-free or clean run has nothing
-    to name.
+    A clean run that lost a call to a rejected or unanswered approval or a
+    governance denial, beside a call that ran, is prefixed too, without the
+    ``Blocked:`` head: it stays ``ok``, but its prose may still report the lost
+    step as done. A fully blocked run is not annotated: its verdict is a
+    failure alert in its own right, and a tool-free or fully approved run has
+    nothing to name.
     """
-    if not (tally.partially_blocked or tally.none_approved or tally.hook_refused_some):
-        return result_text
-    return f"Blocked: {tally.refusal_summary()} — that work did not happen.\n\n{result_text}"
+    if tally.partially_blocked or tally.none_approved or tally.hook_refused_some:
+        return f"Blocked: {tally.refusal_summary()} — that work did not happen.\n\n{result_text}"
+    if tally.clean and tally.unresolved:
+        return f"{tally.refusal_summary()} — that work did not happen.\n\n{result_text}"
+    return result_text
 
 
 def _cron_stopped_early(stop_reason: str | None, *, teardown: str = "") -> str:
