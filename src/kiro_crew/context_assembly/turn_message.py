@@ -26,6 +26,7 @@ import logging
 from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING, Any, TypeVar
 
+from kiro_crew.context_assembly import agent_spec as _agent_spec
 from kiro_crew.context_assembly import aws_access as _aws_access
 from kiro_crew.context_assembly import delivery_records as _delivery_records
 from kiro_crew.context_assembly import inclusion as _inclusion
@@ -597,16 +598,13 @@ def build_message(
             )
         )
         # Not when the harness holds this exact text as the agent's own prompt
-        # (recorded from KAS's wire definition) or as its session head; a
-        # compaction re-sends the block. A shipped conductor's block is that
-        # recorded text plus the widget pointer, so it carries only the part
-        # after the text the harness holds.
-        block_prompt = agent_prompt
-        native_prompt = native_documents.get(f"template://{agent}#prompt") or ""
-        if native_prompt and agent_prompt.startswith(native_prompt):
-            rest = agent_prompt[len(native_prompt) :]
-            if not rest or rest.startswith("\n"):
-                block_prompt = rest.strip()
+        # (recorded from KAS's wire definition or claude's envelope) or as its
+        # session head. A shipped conductor's block is the recorded text plus the
+        # widget pointer, so it carries only the part after the text the harness
+        # holds.
+        block_prompt = _agent_spec.agent_prompt_not_held(
+            agent_prompt, native_documents.get(f"template://{agent}#prompt") or ""
+        )
         if block_prompt and not _session_head.holds(
             native_documents, _session_head.AGENT_PROMPT_KEY, agent_prompt
         ):

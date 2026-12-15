@@ -143,6 +143,33 @@ def test_the_turn_after_a_compaction_still_restores_the_block(tmp_path, monkeypa
     assert f"{BLOCK}\n{PERSONA}\n[END AGENT SYSTEM PROMPT]" in msg
 
 
+def _claude_provider(recorded: dict[str, str]):
+    """A claude session whose envelope carried *recorded* as its system prompt."""
+    from kiro_crew.acp.types import PROVIDER_LABEL_CLAUDE
+
+    provider = _kas_provider(recorded)
+    provider.context_provider_type = PROVIDER_LABEL_CLAUDE
+    return provider
+
+
+def test_a_claude_turn_after_a_compaction_does_not_repeat_the_envelope_prompt(
+    tmp_path, monkeypatch
+):
+    # Claude Code keeps the session's system prompt through its compaction.
+    _write_spec(tmp_path, monkeypatch, PERSONA)
+    assert BLOCK in _turn(tmp_path, _claude_provider({}), fresh=False)
+    msg = _turn(tmp_path, _claude_provider({"template://writer#prompt": PERSONA}), fresh=False)
+    assert BLOCK not in msg
+    assert PERSONA not in msg
+
+
+def test_whitespace_around_a_held_prompt_does_not_repeat_it(tmp_path, monkeypatch):
+    _write_spec(tmp_path, monkeypatch, f"\n  {PERSONA}  \n")
+    msg = _turn(tmp_path, _claude_provider({"template://writer#prompt": PERSONA}))
+    assert BLOCK not in msg
+    assert PERSONA not in msg
+
+
 def test_a_spec_on_the_managed_pointer_keeps_the_block_beside_the_stub(tmp_path, monkeypatch):
     # KAS is sent the stub for such a spec, so the block is the contract's one copy.
     from kiro_crew.agent import _NATIVE_PROMPT_STUB, _prompt_path
