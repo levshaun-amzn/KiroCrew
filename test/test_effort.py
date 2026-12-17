@@ -314,7 +314,10 @@ class TestCliOverlay:
         settings_dir.mkdir(parents=True)
         (settings_dir / "cli.json").write_text("{ not json", encoding="utf-8")
         assert _clear_cli_overlay_effort(tmp_path, "claude-opus-4.7") is True
+        assert (settings_dir / "cli.json").read_text(encoding="utf-8") == "{ not json"
 
+        # A writer leaves a malformed file as it is, so this half starts from none.
+        (settings_dir / "cli.json").unlink()
         _write_cli_overlay(tmp_path, "claude-opus-4.7", "max")
         real_open = Path.open
 

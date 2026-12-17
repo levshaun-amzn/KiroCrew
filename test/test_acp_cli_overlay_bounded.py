@@ -27,6 +27,7 @@ from kiro_crew.providers.acp_cli_overlay import (
     _CLI_JSON_MAX_BYTES,
     _clear_cli_overlay_effort,
     _OverlayTooLarge,
+    _OverlayUnmergeable,
     _read_cli_overlay,
     _write_cli_overlay,
     _write_tool_search_overlay,
@@ -162,10 +163,22 @@ class TestWritersLeaveAnOversizedFileUnchanged:
                 write()
             assert path.read_bytes() == before
 
-    def test_a_malformed_small_file_is_still_replaced(self, tmp_path):
+    @pytest.mark.parametrize("text", ["{ not json", '{"keep": "me",}', "[1, 2]", '"text"'])
+    def test_a_file_that_is_not_a_json_object_is_left_unchanged(self, tmp_path, text):
+        # It can be the person's own settings with a typo: a merge into {} would
+        # publish only Kiro Crew's keys and drop everything the file held.
         path = _overlay(tmp_path)
         path.parent.mkdir(parents=True)
-        path.write_text("{ not json", encoding="utf-8")
+        path.write_text(text, encoding="utf-8")
+        for write in (
+            lambda: _write_cli_overlay(tmp_path, MODEL, "max"),
+            lambda: _write_tool_search_overlay(tmp_path, True),
+        ):
+            with pytest.raises(_OverlayUnmergeable):
+                write()
+            assert path.read_text(encoding="utf-8") == text
+
+    def test_an_absent_file_is_still_created(self, tmp_path):
         _write_cli_overlay(tmp_path, MODEL, "max")
         assert _read_cli_overlay(tmp_path) == {MODEL: "max"}
 
@@ -191,6 +204,40 @@ class TestProviderLeavesAnOversizedFileAlone:
         provider = _provider(tmp_path)
         await provider._recover_effort_overlay()
         assert provider._effort_per_model == {}
+
+
+class TestProviderLeavesAFileThatDoesNotParseAlone:
+    """A start leaves the person's broken settings for them to repair."""
+
+    TEXT = '{"chat.defaultModel": "claude-opus-5",}'
+
+    def _broken(self, work_dir: Path) -> Path:
+        path = _overlay(work_dir)
+        path.parent.mkdir(parents=True)
+        path.write_text(self.TEXT, encoding="utf-8")
+        return path
+
+    def test_the_effort_apply_answers_false_and_marks_the_level_live_only(self, tmp_path):
+        path = self._broken(tmp_path)
+        provider = _provider(tmp_path, effort_per_model={MODEL: "max"})
+        assert provider._apply_effort_overlay() is False
+        assert provider._effort_overlay_too_large is True
+        assert path.read_text(encoding="utf-8") == self.TEXT
+
+    def test_the_tool_search_apply_never_raises(self, tmp_path):
+        path = self._broken(tmp_path)
+        provider = _provider(tmp_path, tool_search=True)
+        provider._apply_tool_search_overlay()
+        assert path.read_text(encoding="utf-8") == self.TEXT
+
+    @pytest.mark.asyncio
+    async def test_a_level_changed_live_goes_live_and_the_file_is_kept(self, tmp_path):
+        path = self._broken(tmp_path)
+        provider = AcpProvider(acp_backend=ACP_BACKEND_KIRO, work_dir=tmp_path, model=MODEL)
+        provider._client.send_command = AsyncMock()
+        assert await provider.change_effort("high") is True
+        provider._client.send_command.assert_awaited_once_with("/effort", args={"level": "high"})
+        assert path.read_text(encoding="utf-8") == self.TEXT
 
 
 class TestTheLevelGoesLivePastTheCeiling:

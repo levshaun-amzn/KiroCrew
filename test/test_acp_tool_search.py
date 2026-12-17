@@ -26,6 +26,7 @@ from kiro_crew.providers.acp import (
     _write_cli_overlay,
     _write_tool_search_overlay,
 )
+from kiro_crew.providers.acp_cli_overlay import _OverlayUnmergeable
 
 
 def _build_provider(backend: str) -> AcpProvider:
@@ -83,13 +84,13 @@ class TestWriteToolSearchOverlay:
         assert data["toolSearch.enabled"] is True
         assert data["chat.modelDefaults"]["claude-opus-4.7"]["output_config"]["effort"] == "xhigh"
 
-    def test_handles_corrupt_existing_json(self, tmp_path):
+    def test_leaves_corrupt_existing_json_unchanged(self, tmp_path):
         cli = _cli_json(tmp_path)
         cli.parent.mkdir(parents=True, exist_ok=True)
         cli.write_text("{ this is not valid json", encoding="utf-8")
-        _write_tool_search_overlay(tmp_path, True)
-        data = json.loads(cli.read_text(encoding="utf-8"))
-        assert data["toolSearch.enabled"] is True
+        with pytest.raises(_OverlayUnmergeable):
+            _write_tool_search_overlay(tmp_path, True)
+        assert cli.read_text(encoding="utf-8") == "{ this is not valid json"
 
     def test_idempotent(self, tmp_path):
         _write_tool_search_overlay(tmp_path, True)

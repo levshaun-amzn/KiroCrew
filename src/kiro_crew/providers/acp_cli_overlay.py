@@ -49,9 +49,9 @@ logger = logging.getLogger("kiro_crew.providers.acp")
 
 #: Decoding for the workspace ``cli.json``. The file can be a person's own
 #: workspace settings, and Windows editors save UTF-8 with a byte-order mark,
-#: which ``json.loads`` refuses on decoded text. A refused file reads as empty
-#: here, and the overlay writers then replace it with only Kiro Crew's keys, so
-#: every reader drops one leading mark. Writers emit plain UTF-8.
+#: which ``json.loads`` refuses on decoded text. A refused file takes none of
+#: Kiro Crew's keys (:func:`_load_for_merge`), so every reader drops one leading
+#: mark. Writers emit plain UTF-8.
 _CLI_JSON_ENCODING = "utf-8-sig"
 
 #: A settings file is kilobytes. Past this Kiro Crew neither reads it nor
@@ -68,10 +68,41 @@ _CLI_JSON_MAX_BYTES = 1024 * 1024
 class _OverlayTooLarge(ValueError):
     """The workspace cli.json, or the document a write would publish, passes the ceiling.
 
-    A ``ValueError`` that is not ``json.JSONDecodeError`` on purpose: the writers
-    read a file that does not parse as empty and go on to replace it, which for an
-    oversized file would discard the person's settings.
+    A ``ValueError`` that is not ``json.JSONDecodeError`` on purpose:
+    :func:`_clear_cli_overlay_effort` reads a file that does not parse as naming no
+    effort, and an oversized file may still name one.
     """
+
+
+class _OverlayUnmergeable(ValueError):
+    """The workspace cli.json does not parse, or its top level is not a JSON object.
+
+    It can be the person's own settings with a typo in it. A writer that merged
+    into ``{}`` would publish only Kiro Crew's keys and drop every setting the file
+    held, so the writers leave it as it is for the person to repair and write none
+    of their keys until a later spawn finds it readable.
+    """
+
+
+def _load_for_merge(cli_json: Path) -> dict:
+    """The workspace cli.json as the document a writer merges its keys into.
+
+    ``{}`` for an absent file. Raises :class:`_OverlayUnmergeable` for one that does
+    not parse or is not a JSON object, :class:`_OverlayTooLarge` past the ceiling,
+    and any other ``OSError``: a rewrite of a file that was not read would drop
+    every key the writer does not set.
+    """
+    try:
+        document = _load_cli_json(cli_json)
+    except FileNotFoundError:
+        return {}
+    except json.JSONDecodeError as exc:
+        raise _OverlayUnmergeable(
+            f"{cli_json} does not parse as JSON ({exc}); it is left unchanged"
+        ) from exc
+    if not isinstance(document, dict):
+        raise _OverlayUnmergeable(f"{cli_json} is not a JSON object; it is left unchanged")
+    return document
 
 
 def _load_cli_json(cli_json: Path) -> object:
@@ -131,16 +162,12 @@ def _write_cli_overlay(
     Format::
 
         {"chat.modelDefaults": {"<model>": {"<key>": {"effort": "<level>"}}}}
+
+    A file that does not parse, or is not a JSON object, is left as it is
+    (:func:`_load_for_merge` raises :class:`_OverlayUnmergeable`).
     """
     with workspace_cli_settings_lock(work_dir, timeout=timeout) as cli_json:
-        try:
-            existing = _load_cli_json(cli_json)
-        except (FileNotFoundError, json.JSONDecodeError):
-            # Any other OSError propagates: rewriting a file that did not read
-            # from {} would drop every key this writer does not set.
-            existing = {}
-        if not isinstance(existing, dict):
-            existing = {}
+        existing = _load_for_merge(cli_json)
         model_defaults = existing.get("chat.modelDefaults")
         if not isinstance(model_defaults, dict):
             model_defaults = {}
@@ -214,19 +241,13 @@ def _write_tool_search_overlay(
     silently keep deferral unconditional on an already-configured machine.
 
     Merge-safe and idempotent — preserves the effort ``chat.modelDefaults`` keys
-    and any other settings already present. kiro cli.json uses flat dotted keys
-    (e.g. ``"chat.modelDefaults"``), so the Tool Search keys are written flat to
-    match.
+    and any other settings already present, and leaves a file that does not parse,
+    or is not a JSON object, as it is (:class:`_OverlayUnmergeable`). kiro cli.json
+    uses flat dotted keys (e.g. ``"chat.modelDefaults"``), so the Tool Search keys
+    are written flat to match.
     """
     with workspace_cli_settings_lock(work_dir) as cli_json:
-        try:
-            existing = _load_cli_json(cli_json)
-        except (FileNotFoundError, json.JSONDecodeError):
-            # Any other OSError propagates: rewriting a file that did not read
-            # from {} would drop every key this writer does not set.
-            existing = {}
-        if not isinstance(existing, dict):
-            existing = {}
+        existing = _load_for_merge(cli_json)
         existing["toolSearch.enabled"] = bool(enabled)
         if enabled:
             existing["toolSearch.minPct"] = _clamp_min_pct(min_pct)
@@ -449,9 +470,10 @@ def _apply_effort_overlay(
     except Exception as exc:
         # The FILE is what a respawn reads, so a caller that reports a live
         # change on a failed write promises a level the next reset undoes. A file
-        # past the ceiling is the exception: no write will ever land there. Any
-        # other failure, a lost lock say, leaves the last size answer standing.
-        if isinstance(exc, _OverlayTooLarge):
+        # past the ceiling, or one that does not parse, is the exception: no write
+        # lands there until the file changes, so the level goes live instead. Any
+        # other failure, a lost lock say, leaves the last answer standing.
+        if isinstance(exc, (_OverlayTooLarge, _OverlayUnmergeable)):
             self._effort_overlay_too_large = True
         logger.warning("ACP effort overlay write failed", exc_info=True)
         return False
