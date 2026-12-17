@@ -4388,6 +4388,7 @@
       "other_agents_list_label": "编程代理",
       "agent_installed": "已安装",
       "agent_not_installed": "未安装",
+      "agent_policy_denied": "已被策略阻止",
       "agent_restart_needed": "已安装，尚未启用",
       "agent_unverified": "检查失败",
       "agent_wrong_version": "版本不符",
@@ -7803,6 +7804,13 @@
       "retry": "重试",
       "retry_failed": "重试未能开始（{{reason}}）。"
     },
+    "kiroCliRemovedNotice": {
+      "title": "{{productName}} 不再使用 Kiro CLI",
+      "engine": "{{productName}} 现在自带 Kiro Agent 引擎，因此不再需要也不再使用 Kiro CLI。",
+      "setup": "此版本会更改你的设置：已保存的 Kiro CLI 选项现在在 Kiro Agent 上运行。你可以在“设置 > Agent Harness”中选择其他 harness。",
+      "open_settings": "打开 Agent Harness",
+      "got_it": "知道了"
+    },
     "kiroSignInNotice": {
       "sign_in_expired": "登录已失效。",
       "expired_detail": "重新登录即可恢复会话和 agent 工作。",
@@ -8320,13 +8328,9 @@
     "firstRunHarnessSetup": {
       "aside_headline": "设置你的智能体",
       "aside_body": "登录 Kiro，或使用自己的运行框架。之后可在“设置”中更改。",
-      "signed_in": "已登录",
-      "not_signed_in": "未登录",
       "set_up_later": "稍后设置",
       "continue": "继续",
       "back": "返回",
-      "kiro_cli_sign_in_title": "登录 Kiro CLI",
-      "kiro_cli_sign_in_body": "在终端中运行以下任一命令，然后点“重新检查登录状态”。",
       "ready_title": "一切就绪",
       "one_more_step": "还差一步",
       "ready_body": "新聊天将使用 {{name}}。",
@@ -8340,8 +8344,8 @@
       "bring_your_harness": "使用自己的运行框架",
       "without_sign_in": "不登录 Kiro，就用不了内置运行框架和 Kiro 模型。",
       "sign_in_save_failed": "无法完成设置。点“{{button}}”重试。",
-      "continue_with_kiro": "使用 Kiro 继续",
-      "continue_with_kiro_cli": "使用 Kiro CLI 继续"
+      "signs_in_with_api_key": "聊天使用此网关上设置的 KIRO_API_KEY 登录。",
+      "continue_with_kiro": "使用 Kiro 继续"
     },
     "guideLinkNotice": {
       "unknown": "这个版本里没有这个地方。",

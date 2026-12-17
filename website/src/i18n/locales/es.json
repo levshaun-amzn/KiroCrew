@@ -4558,6 +4558,7 @@
       "other_agents_list_label": "Agentes de programación",
       "agent_installed": "Instalado",
       "agent_not_installed": "No instalado",
+      "agent_policy_denied": "Bloqueado por directiva",
       "agent_restart_needed": "Instalado, aún no activo",
       "agent_unverified": "Comprobación fallida",
       "agent_wrong_version": "Versión incorrecta",
@@ -8095,6 +8096,13 @@
       "retry": "Reintentar",
       "retry_failed": "El reintento no se inició ({{reason}})."
     },
+    "kiroCliRemovedNotice": {
+      "title": "{{productName}} ya no usa Kiro CLI",
+      "engine": "{{productName}} ahora incluye su propio motor Kiro Agent, así que ya no necesita ni usa Kiro CLI.",
+      "setup": "Tu configuración cambia en esta versión: una opción de Kiro CLI guardada ahora se ejecuta en Kiro Agent. Puedes elegir otro harness en Configuración > Agent Harness.",
+      "open_settings": "Abrir Agent Harness",
+      "got_it": "Entendido"
+    },
     "kiroSignInNotice": {
       "sign_in_expired": "Inicio de sesión caducado.",
       "expired_detail": "Vuelve a iniciar sesión para reanudar las sesiones y el trabajo de los agentes.",
@@ -8642,13 +8650,9 @@
     "firstRunHarnessSetup": {
       "aside_headline": "Configura tu agente",
       "aside_body": "Inicia sesión en Kiro o usa tu harness. Cámbialo luego en Ajustes.",
-      "signed_in": "Sesión iniciada",
-      "not_signed_in": "Sin sesión iniciada",
       "set_up_later": "Configurar más tarde",
       "continue": "Continuar",
       "back": "Atrás",
-      "kiro_cli_sign_in_title": "Inicia sesión en Kiro CLI",
-      "kiro_cli_sign_in_body": "Ejecuta uno de estos comandos en una terminal y luego pulsa «Comprobar el inicio de sesión de nuevo».",
       "ready_title": "Todo listo",
       "one_more_step": "Un paso más",
       "ready_body": "Los chats nuevos usan {{name}}.",
@@ -8662,8 +8666,8 @@
       "bring_your_harness": "Usa tu propio harness",
       "without_sign_in": "Sin iniciar sesión en Kiro no tendrás el harness integrado ni los modelos de Kiro.",
       "sign_in_save_failed": "No se pudo terminar la configuración. Pulsa «{{button}}» para intentarlo de nuevo.",
-      "continue_with_kiro": "Continuar con Kiro",
-      "continue_with_kiro_cli": "Continuar con Kiro CLI"
+      "signs_in_with_api_key": "Los chats inician sesión con la KIRO_API_KEY configurada en esta puerta de enlace.",
+      "continue_with_kiro": "Continuar con Kiro"
     },
     "guideLinkNotice": {
       "unknown": "Este lugar no está en esta versión.",

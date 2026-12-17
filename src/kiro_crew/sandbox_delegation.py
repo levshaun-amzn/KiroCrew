@@ -172,6 +172,115 @@ def kiro_internal_sandbox_enabled() -> bool:
         return False
 
 
+def _sandbox_value_is_explicitly_off(value: object) -> bool:
+    """Whether the launcher reads this ``sandbox`` value as an explicit off.
+
+    ``optBoolean("sandbox", false)``'s two "off" spellings: JSON ``false`` and a
+    string equal to ``"false"`` ignoring case.
+    """
+    return value is False or (isinstance(value, str) and value.lower() == "false")
+
+
+#: The variables kiro-cli's launcher reads its home from (``AmazonSettings``:
+#: ``TEST_USER_HOME``, then ``HOME``; docs/system-specs/modules/security.md, macOS
+#: sandbox mutual exclusion, invariant (4)).
+_LAUNCHER_HOME_VARS = ("TEST_USER_HOME", "HOME")
+
+
+def _home_overridden(gateway_home: str) -> bool:
+    """Whether the relay's kiro-cli could have read a home other than *gateway_home*.
+
+    The relay ran kiro-cli with the gateway environment under the ``agent.env``
+    overlay (``acp/launch.py``, the launch tail's ``agent_env_overlay``), so either
+    place can move the file the launcher reads: ``TEST_USER_HOME`` set at all, or a
+    ``HOME`` other than the gateway's. The overlay is read from the same config
+    (``agent.env``) without the scrub, which only narrows what reaches a child, and a
+    config that cannot be read counts as overridden. Names compare case-insensitively
+    on Windows, as the overlay folds them there.
+    """
+    if "TEST_USER_HOME" in os.environ:
+        return True
+    try:
+        from kiro_crew.config import KiroCrewConfig
+
+        overlay = dict(KiroCrewConfig.load().agent.env)
+    except Exception:  # noqa: BLE001 - an unknown overlay may name any home
+        return True
+    fold = (lambda name: name.upper()) if os.name == "nt" else (lambda name: name)
+    for key, value in overlay.items():
+        name = fold(str(key))
+        if name == fold("TEST_USER_HOME"):
+            return True
+        if name == fold("HOME") and str(value) != gateway_home:
+            return True
+    return False
+
+
+def _launcher_settings_path() -> str | None:
+    """The settings file the relay's kiro-cli read, or ``None`` when that is not known.
+
+    Known only when nothing could have moved kiro-cli's home off the gateway's own
+    ``HOME`` (:func:`_home_overridden`) and that ``HOME`` is an absolute path; any
+    home override, an unset or relative ``HOME``, or an unreadable config is
+    ``None``. A path that is not ``~``-anchored (a test's own file) replaces the
+    home-relative one after the same check.
+    """
+    gateway_home = os.environ.get("HOME", "")
+    if not gateway_home or not os.path.isabs(gateway_home):
+        return None
+    if _home_overridden(gateway_home):
+        return None
+    if not _KIRO_INTERNAL_SETTINGS_PATH.startswith("~/"):
+        return _KIRO_INTERNAL_SETTINGS_PATH
+    return os.path.join(gateway_home, _KIRO_INTERNAL_SETTINGS_PATH[2:])
+
+
+def kiro_internal_sandbox_definitely_off() -> bool:
+    """True only when kiro-cli's internal sandbox is definitely off, as kiro-cli reads it.
+
+    The fail-closed counterpart of :func:`kiro_internal_sandbox_enabled`, for a
+    caller that must not lose the confinement kiro-cli's sandbox gave: that reader
+    resolves every doubt toward off, because there off means Kiro Crew's own wrap
+    engages. Here doubt resolves toward on. kiro-cli's launcher reads the key with
+    ``optBoolean("sandbox", false)`` (``AmazonSettings.getSandboxStatus``), so its
+    default is off: an absent file and a missing key are off. The file is the one
+    the relay's kiro-cli read (:func:`_launcher_settings_path`); any home override
+    in the gateway environment or ``agent.env`` is possibly on. Absent means ``lstat`` raised
+    ``FileNotFoundError`` or ``NotADirectoryError``; any other lookup failure
+    (``EACCES``, ``EIO``) is possibly on. Otherwise off only when the file's first
+    JSON value parses strictly as an object, with no repeated key, whose
+    ``sandbox`` member is an explicit off (:func:`_sandbox_value_is_explicitly_off`).
+    Anything else counts as possibly on: an unreadable or refused file (a symlink to
+    a sensitive path included), a file the launcher's lenient parser may read where
+    this strict one does not (an unquoted ``TRUE``, a trailing comma), a repeated
+    key, a top level that is not an object, and any other value. The last three
+    include contents the launcher itself reads as off (``1``, ``null``, a repeated
+    key, a list): confining those too is a deliberate choice, because a wrong guess
+    there leaves an ``"off"`` session unconfined, while the cost of guessing on is
+    Crew's default tier, which fixing the file lifts. Uncached, like the reader above.
+    """
+    from kiro_crew.hooks import safe_read_file
+
+    path = _launcher_settings_path()
+    if path is None:
+        return False
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except (OSError, ValueError):
+        return False
+    try:
+        data = _first_json_value(safe_read_file(path))
+    except (OSError, ValueError, RuntimeError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    if _KIRO_INTERNAL_SANDBOX_KEY not in data:
+        return True
+    return _sandbox_value_is_explicitly_off(data[_KIRO_INTERNAL_SANDBOX_KEY])
+
+
 def kiro_internal_sandbox_switch() -> tuple[str, str]:
     """The settings file and key that toggle kiro-cli's internal sandbox.
 

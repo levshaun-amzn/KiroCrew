@@ -118,20 +118,19 @@ describe('a Kiro CLI pick that runs on KAS', () => {
     expect(patchConfigMock).not.toHaveBeenCalled()
   })
 
-  it('keeps the switch on the Kiro CLI row while another harness runs and Kiro Agent is not offered', async () => {
+  it('lists no Kiro CLI row while another harness runs, even where Kiro Agent is not offered', async () => {
+    // The Kiro CLI harness is removed, so there is no Kiro CLI to switch to.
     kirocrewConfigMock.mockResolvedValue({ agent: { acp_backend: 'claude' } })
     schemaMock.mockReturnValue(schemaWith(['kiro', 'claude']))
     acpBackendsMock.mockResolvedValue({
       backends: rows,
       kiro_selection_runs_on_kas: false,
-      kiro_cli_runs_on_kas: true,
+      kiro_cli_runs_on_kas: false,
     })
     wrap()
-    fireEvent.click(await screen.findByRole('radio', { name: 'Kiro CLI' }))
-    // Use here moves new sessions off Claude Code, so the switch stays.
-    expect(await screen.findByRole('button', { name: 'Use Kiro CLI' })).toBeTruthy()
-    expect(screen.getByTitle('New sessions switch from Claude Code to Kiro CLI.')).toBeTruthy()
-    expect(screen.queryByTestId('kiro-row-runs-on-kas')).toBeNull()
+    expect(await screen.findByRole('radio', { name: 'Claude Code' })).toBeTruthy()
+    expect(screen.queryByRole('radio', { name: 'Kiro CLI' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Use Kiro CLI' })).toBeNull()
   })
 
   it('keeps the switch on every other row', async () => {
@@ -141,17 +140,6 @@ describe('a Kiro CLI pick that runs on KAS', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Claude Code' }))
     expect(await screen.findByRole('button', { name: 'Use Claude Code' })).toBeTruthy()
     expect(screen.getByTitle('New sessions switch from Kiro Agent to Claude Code.')).toBeTruthy()
-    expect(screen.queryByTestId('kiro-row-runs-on-kas')).toBeNull()
-  })
-
-  it('keeps the switch on the Kiro CLI row when Kiro CLI does not run on Kiro Agent', async () => {
-    // A kiro-cli without v3, or the bundle route: a Kiro CLI pick keeps the v2
-    // launch, so it is a real choice and keeps its row.
-    acpBackendsMock.mockResolvedValue({ backends: rows, kiro_selection_runs_on_kas: false })
-    wrap()
-    fireEvent.click(await screen.findByRole('radio', { name: 'Kiro CLI' }))
-    expect(await screen.findByRole('button', { name: 'Use Kiro CLI' })).toBeTruthy()
-    expect(screen.getByTitle('New sessions switch from Kiro Agent to Kiro CLI.')).toBeTruthy()
     expect(screen.queryByTestId('kiro-row-runs-on-kas')).toBeNull()
   })
 

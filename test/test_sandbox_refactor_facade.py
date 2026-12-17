@@ -272,6 +272,8 @@ _MOVED: dict[str, tuple[str, ...]] = {
     "kiro_crew.sandbox_delegation": tuple("""
         _KIRO_INTERNAL_SETTINGS_PATH _KIRO_INTERNAL_SANDBOX_KEY _kiro_delegation_warned
         kiro_internal_sandbox_enabled kiro_internal_sandbox_switch SANDBOX_LAYER_CREW
+        kiro_internal_sandbox_definitely_off _sandbox_value_is_explicitly_off
+        _launcher_settings_path _home_overridden _LAUNCHER_HOME_VARS
         SANDBOX_LAYER_HARNESS wrapped_by_crew_sandbox sandbox_init_remediation
         delegated_workspace_exposes_sealed_target _spawns_kiro_cli
         _delegate_to_kiro_internal_sandbox _command_log_label _first_json_value

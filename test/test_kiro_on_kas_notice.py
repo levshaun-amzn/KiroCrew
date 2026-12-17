@@ -26,10 +26,6 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(registry, "_baseline", {KIRO, KAS})
     monkeypatch.setattr(registry, "_selectable", {KIRO, KAS})
     monkeypatch.setattr(registry, "_host_unservable", {})
-    # The floor's positive verdict for a stored pick (help and a v3 start), which is
-    # what moves a Kiro CLI pick onto KAS.
-    monkeypatch.setattr(registry, "_kiro_cli_offers_kas", True)
-    monkeypatch.setattr(registry, "_kiro_cli_kas_started", True, raising=False)
     return tmp_path
 
 
@@ -63,28 +59,11 @@ def test_no_note_when_the_pick_is_not_kiro_cli(home, monkeypatch):
     assert not (home / notice.MARKER_FILENAME).exists()
 
 
-def test_no_note_on_a_kiro_cli_without_v3(home, monkeypatch):
-    """The floor marked KAS unservable, so the pick keeps the v2 launch: nothing to tell."""
-    _stored(monkeypatch, True)
-    registry.mark_backend_unservable(KAS, "this kiro-cli has no --agent-engine flag")
-    assert notice.prepare_note() is None
-    assert not (home / notice.MARKER_FILENAME).exists()
-
-
-def test_no_note_on_the_bundle_route(home, monkeypatch):
-    """The bundle route keeps a Kiro CLI pick on kiro-cli, so nothing to tell."""
+def test_a_saved_kas_bundle_does_not_hold_back_the_note(home, monkeypatch):
+    """``agent.kas_bundle`` is ignored, so a Kiro CLI pick moves onto KAS and is told."""
     _stored(monkeypatch, True, bundle=True)
-    assert notice.prepare_note() is None
-    assert not (home / notice.MARKER_FILENAME).exists()
-
-
-def test_no_note_without_a_positive_verdict(home, monkeypatch):
-    """An unknown probe never confirmed v3, so the pick is still on kiro-cli."""
-    _stored(monkeypatch, True)
-    monkeypatch.setattr(registry, "_kiro_cli_offers_kas", False)
-    monkeypatch.setattr(registry, "_kiro_cli_kas_started", False, raising=False)
-    assert notice.prepare_note() is None
-    assert not (home / notice.MARKER_FILENAME).exists()
+    assert notice.prepare_note() is not None
+    assert (home / notice.MARKER_FILENAME).exists()
 
 
 def test_no_note_when_policy_denies_kas(home, monkeypatch):
@@ -102,8 +81,6 @@ def test_delivery_waits_for_the_floor_then_notifies(home, monkeypatch):
 
         async def _floor():
             await floor_done.wait()
-            # The floor's verdict: an old kiro-cli. Read only after it lands.
-            registry.mark_backend_unservable(KAS, "too old")
 
         floor = asyncio.ensure_future(_floor())
         delivery = asyncio.ensure_future(notice.deliver_when_floor_lands(state, floor))
@@ -112,8 +89,8 @@ def test_delivery_waits_for_the_floor_then_notifies(home, monkeypatch):
         floor_done.set()
         return await asyncio.wait_for(delivery, timeout=30)
 
-    assert asyncio.run(_run()) is False
-    state.notify.assert_not_called()
+    assert asyncio.run(_run()) is True
+    state.notify.assert_called_once()
 
 
 def test_delivery_after_a_v3_verdict_sends_one_bell_note(home, monkeypatch):
@@ -148,11 +125,9 @@ def test_delivery_after_a_v3_verdict_sends_one_bell_note(home, monkeypatch):
     assert copy["systemNote"]["kiro_cli_on_kas_body"] == notice.NOTE_BODY
 
 
-def test_a_failed_floor_sends_nothing(home, monkeypatch):
-    """A failed probe confirmed nothing, so the pick stays on kiro-cli and no note goes out."""
+def test_a_failed_wait_still_sends_the_note(home, monkeypatch):
+    """The pick runs on KAS whatever the awaited task did, so the note still goes out."""
     _stored(monkeypatch, True)
-    monkeypatch.setattr(registry, "_kiro_cli_offers_kas", False)
-    monkeypatch.setattr(registry, "_kiro_cli_kas_started", False, raising=False)
     state = MagicMock()
 
     async def _run():
@@ -162,8 +137,8 @@ def test_a_failed_floor_sends_nothing(home, monkeypatch):
         floor = asyncio.ensure_future(_floor())
         return await asyncio.wait_for(notice.deliver_when_floor_lands(state, floor), timeout=30)
 
-    assert asyncio.run(_run()) is False
-    state.notify.assert_not_called()
+    assert asyncio.run(_run()) is True
+    state.notify.assert_called_once()
 
 
 def test_the_panel_flag_reads_the_same_answer(home, monkeypatch):
@@ -171,8 +146,9 @@ def test_the_panel_flag_reads_the_same_answer(home, monkeypatch):
 
     _stored(monkeypatch, True)
     assert acp_backend_status._kiro_selection_runs_on_kas() is True
+    # KAS is the floor, so a host mark cannot take it away from the pick.
     registry.mark_backend_unservable(KAS, "too old")
-    assert acp_backend_status._kiro_selection_runs_on_kas() is False
+    assert acp_backend_status._kiro_selection_runs_on_kas() is True
 
 
 def test_a_kiro_cli_pick_would_run_on_kas_with_kas_saved(home, monkeypatch):
@@ -182,21 +158,10 @@ def test_a_kiro_cli_pick_would_run_on_kas_with_kas_saved(home, monkeypatch):
     assert notice.kiro_selection_runs_on_kas() is False
 
 
-def test_a_kiro_cli_pick_stays_on_kiro_cli_on_the_bundle_route(home, monkeypatch):
+def test_a_saved_kas_bundle_does_not_keep_a_kiro_cli_choice_on_kiro_cli(home, monkeypatch):
+    """``agent.kas_bundle`` is ignored, and no kiro-cli verdict is read."""
     _stored(monkeypatch, False, bundle=True)
-    assert notice.kiro_cli_runs_on_kas() is False
-
-
-def test_a_kiro_cli_pick_stays_on_kiro_cli_without_a_positive_verdict(home, monkeypatch):
-    _stored(monkeypatch, False)
-    monkeypatch.setattr(registry, "_kiro_cli_offers_kas", False)
-    assert notice.kiro_cli_runs_on_kas() is False
-
-
-def test_a_kiro_cli_pick_stays_on_kiro_cli_when_kas_is_unservable(home, monkeypatch):
-    _stored(monkeypatch, False)
-    registry.mark_backend_unservable(KAS, "this kiro-cli has no --agent-engine flag")
-    assert notice.kiro_cli_runs_on_kas() is False
+    assert notice.kiro_cli_runs_on_kas() is True
 
 
 @pytest.mark.parametrize(
@@ -242,8 +207,6 @@ def test_the_panel_row_flag_reads_the_same_answer(home, monkeypatch):
 
     _stored(monkeypatch, False)
     assert _body().get("kiro_cli_runs_on_kas") is True
-    registry.mark_backend_unservable(KAS, "too old")
-    assert _body().get("kiro_cli_runs_on_kas") is False
 
 
 def test_no_offer_when_the_overlay_owns_the_pick(home, monkeypatch):

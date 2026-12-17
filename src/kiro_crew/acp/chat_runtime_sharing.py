@@ -219,14 +219,11 @@ def kas_chat_sharing_ready(pin: str = "") -> bool:
     """Whether the next KAS spawn runs an engine that may host several chats.
 
     True only when the engine that route will run is at or above
-    :data:`KAS_CHAT_SHARING_MIN_ENGINE`: on the bundle route the installed
-    pinned bundle (:func:`_bundle_engine_version`), on the relay the engine
-    kiro-cli unpacked (:func:`relay_engine_version`). A kiro-cli version alone
-    is not enough: kiro-cli 3.1.0 through 3.2.1 ship engines that queue chats.
-    With the preview on the route is the bundle (``kas_route`` rule
-    ``REASON_SHARING_PREVIEW``); until the first spawn has installed it, there is
-    no installed engine and the chat keeps its own process. *pin* is the
-    session's own Bot pin, which decides the route as the spawn decides it.
+    :data:`KAS_CHAT_SHARING_MIN_ENGINE`: the installed pinned bundle
+    (:func:`_bundle_engine_version`), since every KAS spawn runs Crew's own engine
+    (``acp/kas_route.py``). Until the first spawn has installed it, there is no
+    installed engine and the chat keeps its own process. *pin* is the session's
+    own Bot pin, passed to the route as the spawn passes it.
     An unreadable version or route answers False: absence of evidence keeps the
     session on its own process. KAS machine mode (``agent_sdk/kas_machine.py``)
     answers False too: the sharing key does not carry its token file and cell, so

@@ -4473,6 +4473,7 @@
       "other_agents_list_label": "কোডিং এজেন্ট",
       "agent_installed": "ইনস্টল করা আছে",
       "agent_not_installed": "ইনস্টল করা নেই",
+      "agent_policy_denied": "নীতি দ্বারা অবরুদ্ধ",
       "agent_restart_needed": "ইনস্টল করা আছে, এখনও সক্রিয় নয়",
       "agent_unverified": "পরীক্ষা ব্যর্থ হয়েছে",
       "agent_wrong_version": "ভুল সংস্করণ",
@@ -7949,6 +7950,13 @@
       "retry": "আবার চেষ্টা করো",
       "retry_failed": "আবার চেষ্টা শুরু হয়নি ({{reason}})।"
     },
+    "kiroCliRemovedNotice": {
+      "title": "{{productName}} আর Kiro CLI ব্যবহার করে না",
+      "engine": "{{productName}}-এ এখন নিজস্ব Kiro Agent ইঞ্জিন আছে, তাই এর আর Kiro CLI দরকার হয় না এবং এটি তা ব্যবহারও করে না।",
+      "setup": "এই সংস্করণে আপনার সেটআপ বদলায়: সংরক্ষিত Kiro CLI পছন্দটি এখন Kiro Agent-এ চলে। আপনি Settings > Agent Harness-এ অন্য harness বেছে নিতে পারেন।",
+      "open_settings": "Agent Harness খুলুন",
+      "got_it": "বুঝেছি"
+    },
     "kiroSignInNotice": {
       "sign_in_expired": "সাইন-ইনের মেয়াদ শেষ।",
       "expired_detail": "সেশন আর এজেন্টের কাজ আবার চালু করতে আবার সাইন ইন করো।",
@@ -8481,13 +8489,9 @@
     "firstRunHarnessSetup": {
       "aside_headline": "তোমার এজেন্ট সেট আপ করো",
       "aside_body": "Kiro-তে সাইন ইন করো বা নিজের হারনেস আনো। পরে সেটিংসে বদলাও।",
-      "signed_in": "সাইন ইন করা আছে",
-      "not_signed_in": "সাইন ইন করা নেই",
       "set_up_later": "পরে সেট আপ করো",
       "continue": "চালিয়ে যাও",
       "back": "পিছনে",
-      "kiro_cli_sign_in_title": "Kiro CLI-তে সাইন ইন করো",
-      "kiro_cli_sign_in_body": "টার্মিনালে এর যেকোনো একটা কমান্ড চালাও, তারপর \"সাইন-ইন আবার পরীক্ষা করো\" চাপো।",
       "ready_title": "সব তৈরি",
       "one_more_step": "আর এক ধাপ",
       "ready_body": "নতুন চ্যাট {{name}} ব্যবহার করবে।",
@@ -8501,8 +8505,8 @@
       "bring_your_harness": "নিজের হারনেস আনো",
       "without_sign_in": "Kiro-তে সাইন ইন না করলে বিল্ট-ইন হারনেস আর Kiro মডেল পাবে না।",
       "sign_in_save_failed": "সেটআপ শেষ করা যায়নি। আবার চেষ্টা করতে \"{{button}}\" চাপো।",
-      "continue_with_kiro": "Kiro দিয়ে চালিয়ে যাও",
-      "continue_with_kiro_cli": "Kiro CLI দিয়ে চালিয়ে যাও"
+      "signs_in_with_api_key": "চ্যাটগুলো এই গেটওয়েতে সেট করা KIRO_API_KEY দিয়ে সাইন ইন করে।",
+      "continue_with_kiro": "Kiro দিয়ে চালিয়ে যাও"
     },
     "guideLinkNotice": {
       "unknown": "এই ভার্সনে এই জায়গাটা নেই।",

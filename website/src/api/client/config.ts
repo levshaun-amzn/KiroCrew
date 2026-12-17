@@ -155,6 +155,14 @@ export interface AcpBackendProbe {
    */
   restart_required: boolean
   /**
+   * Listed only as the placeholder of a deployment policy that denies every
+   * harness: the gateway keeps it so every reader gets an id, and its spawn
+   * refuses. Apart from `selectable`. OPTIONAL: an older gateway sends none.
+   */
+  policy_denied?: boolean
+  /** That refusal's sentence, rendered verbatim like `auth.sign_in_remedy`; `''` otherwise. */
+  policy_refusal?: string
+  /**
    * Set when every session start refuses this harness on this host: it is
    * enforced and its credential mask cannot apply here. `'host'` = the host has
    * no OS sandbox backend; `'setting'` = `agent.sandbox` leaves the one it has

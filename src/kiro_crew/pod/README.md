@@ -693,6 +693,7 @@ worktree build, and pinning a colliding pod's own `PORT=` remains the manual way
 | `KIROCREW_POD_HEALTH_SECS` | `90` | `pod up` readiness budget: the pod must be serving AND have published a fresh internal-API credential within it. Once ready, a pod `up` or `restart` started also waits, in the same budget, for the mint's ownership proof, which reads the gateway's pid record (under `--no-token` too: the agent pod surface runs both and mints right after); when the budget is spent first, the pod still comes up and the mint says why ownership is unproven. A pod still serving with no credential when it runs out fails with the same advice to raise the budget as a slow boot. `--wait-secs` wins and the result is clamped to 5–3600 seconds |
 | `KIROCREW_POD_BIN` | (auto) | binary baked into the Linux template unit; `pod up` replaces it with the worktree binary through a per-instance drop-in |
 | `KIROCREW_POD_KIRO_BIN` | (unset) | agent backend pinned into the service definition as `KIROCREW_KIRO_BIN` |
+| `KIROCREW_POD_KAS_ENGINE_DIR` | (unset) | KAS engine root pinned into the service definition as `KIROCREW_BUNDLED_KAS_DIR`; the offline seam for KAS chats (`kiro_crew.testing.fake_kas_engine`) |
 
 The `KIROCREW_POD_ENV_DIR` folder is made owner-only
 (`PodConfig.make_owner_only_pods_dir`, `restrict_dir_to_owner`) before the env

@@ -180,15 +180,27 @@ def _row(state: Any, selectable: set) -> Dict[str, Any]:
         card_payload,
         signs_in_separately,
     )
-    from kiro_crew.agent_sdk.backends import ACP_BACKENDS_INDEPENDENT_SETUP
+    from kiro_crew.agent_sdk.backends import (
+        ACP_BACKENDS_INDEPENDENT_SETUP,
+        FLOOR_DENIED_REFUSAL,
+        policy_denied_placeholder,
+    )
     from kiro_crew.agent_sdk.host_auth import sign_in_remedy
 
+    policy_denied = policy_denied_placeholder(state.backend)
     return {
         # The config-file spelling, so a row id is exactly what the panel PATCHes
         # into ``agent.acp_backend`` (Kiro CLI is ``"kiro"``, never ``""``).
         "id": backend_to_stored(state.backend),
         "policy_id": state.policy_id,
         "selectable": state.backend in selectable,
+        # Apart from ``selectable``: a policy that denies every harness keeps the
+        # floor listed (so every reader gets an id) while its spawn refuses. Every
+        # setup surface reads this to show the refusal, never success.
+        # ``policy_refusal`` is the spawn's own sentence, rendered verbatim like
+        # ``sign_in_remedy``.
+        "policy_denied": policy_denied,
+        "policy_refusal": FLOOR_DENIED_REFUSAL if policy_denied else "",
         "independent_setup": state.backend in ACP_BACKENDS_INDEPENDENT_SETUP,
         "installed": state.installed,
         # Enforced here, not just by the probes: the contract makes this

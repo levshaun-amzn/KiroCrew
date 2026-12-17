@@ -4473,6 +4473,7 @@
       "other_agents_list_label": "Coding-Agenten",
       "agent_installed": "Installiert",
       "agent_not_installed": "Nicht installiert",
+      "agent_policy_denied": "Durch Richtlinie gesperrt",
       "agent_restart_needed": "Installiert, noch nicht aktiv",
       "agent_unverified": "Prüfung fehlgeschlagen",
       "agent_wrong_version": "Falsche Version",
@@ -7949,6 +7950,13 @@
       "retry": "Erneut versuchen",
       "retry_failed": "Der erneute Versuch wurde nicht gestartet ({{reason}})."
     },
+    "kiroCliRemovedNotice": {
+      "title": "{{productName}} verwendet Kiro CLI nicht mehr",
+      "engine": "{{productName}} enthält jetzt eine eigene Kiro Agent-Engine und braucht oder verwendet Kiro CLI daher nicht mehr.",
+      "setup": "Ihre Einrichtung ändert sich in dieser Version: Eine gespeicherte Kiro CLI-Auswahl läuft jetzt auf Kiro Agent. Unter Einstellungen > Agent Harness können Sie einen anderen Harness wählen.",
+      "open_settings": "Agent Harness öffnen",
+      "got_it": "Verstanden"
+    },
     "kiroSignInNotice": {
       "sign_in_expired": "Anmeldung abgelaufen.",
       "expired_detail": "Melde dich erneut an, um Sitzungen und die Arbeit der Agenten fortzusetzen.",
@@ -8481,13 +8489,9 @@
     "firstRunHarnessSetup": {
       "aside_headline": "Richte deinen Agenten ein",
       "aside_body": "Bei Kiro anmelden oder eigenes Harness nutzen. Später in den Einstellungen änderbar.",
-      "signed_in": "Angemeldet",
-      "not_signed_in": "Nicht angemeldet",
       "set_up_later": "Später einrichten",
       "continue": "Weiter",
       "back": "Zurück",
-      "kiro_cli_sign_in_title": "Bei Kiro CLI anmelden",
-      "kiro_cli_sign_in_body": "Führe einen dieser Befehle in einem Terminal aus und tippe dann auf „Anmeldung erneut prüfen“.",
       "ready_title": "Alles bereit",
       "one_more_step": "Noch ein Schritt",
       "ready_body": "Neue Chats nutzen {{name}}.",
@@ -8501,8 +8505,8 @@
       "bring_your_harness": "Eigenes Harness verwenden",
       "without_sign_in": "Ohne Kiro-Anmeldung bekommst du weder das integrierte Harness noch Kiro-Modelle.",
       "sign_in_save_failed": "Die Einrichtung konnte nicht abgeschlossen werden. Tippe auf „{{button}}“, um es erneut zu versuchen.",
-      "continue_with_kiro": "Weiter mit Kiro",
-      "continue_with_kiro_cli": "Weiter mit Kiro CLI"
+      "signs_in_with_api_key": "Chats melden sich mit dem auf diesem Gateway gesetzten KIRO_API_KEY an.",
+      "continue_with_kiro": "Weiter mit Kiro"
     },
     "guideLinkNotice": {
       "unknown": "Diesen Ort gibt es in dieser Version nicht.",

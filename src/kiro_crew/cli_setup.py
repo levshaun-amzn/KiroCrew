@@ -210,7 +210,7 @@ def _ensure_prerequisites() -> bool:
     # calls a missing one not needed, and setup says the same.
     if not shutil.which("node"):
         _header()
-        if kas_bundle.kas_bundle_route():
+        if kas_bundle.kas_selected_for_every_role():
             engine = kas_bundle.installed_bundle()
             own = f"Node {engine.node_version}" if engine and engine.node_version else "Node"
             print(f"  ⏭  node not on PATH; not needed (KAS runs its engine bundle's own {own})\n")

@@ -135,7 +135,7 @@ def test_a_cold_session_is_judged_by_its_pinned_backend(monkeypatch: Any) -> Non
     assert asked[0][0] == "dashboard:member-bot" and "crew_backend" in asked[0][3]
 
 
-def test_a_cold_session_made_on_kiro_cli_is_judged_kiro_cli(monkeypatch: Any) -> None:
+def test_a_cold_session_made_on_a_kiro_pick_is_judged_on_kas(monkeypatch: Any) -> None:
     import kiro_crew.agent_sdk.kas_engine as kas_engine
     import kiro_crew.crewmate_harness as harness
     from kiro_crew.config.loader import KiroCrewConfig
@@ -152,7 +152,8 @@ def test_a_cold_session_made_on_kiro_cli_is_judged_kiro_cli(monkeypatch: Any) ->
     monkeypatch.setattr(member_sessions, "_SESSION_BACKEND_PICKS", {})
     member_sessions.note_session_backend_pick("dashboard:made-on-kiro", "kiro")
     got = auto_detect.session_harness_events(_sessions(None), "dashboard:made-on-kiro")
-    assert got is not None and got.native is False and "kiro-cli" in got.why
+    # The removed Kiro CLI harness's pick runs on KAS, so it is judged as KAS.
+    assert got is not None and got.native is True and "kiro-cli" not in got.why
     # Without the pick the same session is judged on the KAS default.
     member_sessions.note_session_backend_pick("dashboard:made-on-kiro", "")
     got = auto_detect.session_harness_events(_sessions(None), "dashboard:made-on-kiro")

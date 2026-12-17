@@ -4643,6 +4643,7 @@
       "other_agents_list_label": "Агенты-разработчики",
       "agent_installed": "Установлен",
       "agent_not_installed": "Не установлен",
+      "agent_policy_denied": "Заблокировано политикой",
       "agent_restart_needed": "Установлен, пока не активен",
       "agent_unverified": "Проверка не удалась",
       "agent_wrong_version": "Неверная версия",
@@ -8241,6 +8242,13 @@
       "retry": "Повторить",
       "retry_failed": "Повторная попытка не началась ({{reason}})."
     },
+    "kiroCliRemovedNotice": {
+      "title": "{{productName}} больше не использует Kiro CLI",
+      "engine": "Теперь в {{productName}} есть собственный движок Kiro Agent, поэтому Kiro CLI больше не нужен и не используется.",
+      "setup": "В этой версии ваша настройка меняется: сохранённый выбор Kiro CLI теперь работает на Kiro Agent. Другой harness можно выбрать в разделе «Настройки > Agent Harness».",
+      "open_settings": "Открыть Agent Harness",
+      "got_it": "Понятно"
+    },
     "kiroSignInNotice": {
       "sign_in_expired": "Вход истёк.",
       "expired_detail": "Войди снова, чтобы возобновить сеансы и работу агентов.",
@@ -8803,13 +8811,9 @@
     "firstRunHarnessSetup": {
       "aside_headline": "Настрой своего агента",
       "aside_body": "Войди в Kiro или используй свою оболочку. Изменить можно в настройках.",
-      "signed_in": "Вход выполнен",
-      "not_signed_in": "Вход не выполнен",
       "set_up_later": "Настроить позже",
       "continue": "Продолжить",
       "back": "Назад",
-      "kiro_cli_sign_in_title": "Вход в Kiro CLI",
-      "kiro_cli_sign_in_body": "Выполни одну из этих команд в терминале, затем нажми «Снова проверить вход».",
       "ready_title": "Всё готово",
       "one_more_step": "Ещё один шаг",
       "ready_body": "Новые чаты используют {{name}}.",
@@ -8823,8 +8827,8 @@
       "bring_your_harness": "Своя оболочка",
       "without_sign_in": "Без входа в Kiro не будет встроенной оболочки и моделей Kiro.",
       "sign_in_save_failed": "Не удалось завершить настройку. Нажми «{{button}}», чтобы попробовать снова.",
-      "continue_with_kiro": "Продолжить с Kiro",
-      "continue_with_kiro_cli": "Продолжить с Kiro CLI"
+      "signs_in_with_api_key": "Чаты входят с KIRO_API_KEY, заданным на этом шлюзе.",
+      "continue_with_kiro": "Продолжить с Kiro"
     },
     "guideLinkNotice": {
       "unknown": "В этой версии нет такого места.",

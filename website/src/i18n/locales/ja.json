@@ -4388,6 +4388,7 @@
       "other_agents_list_label": "コーディングエージェント",
       "agent_installed": "インストール済み",
       "agent_not_installed": "未インストール",
+      "agent_policy_denied": "ポリシーによりブロック",
       "agent_restart_needed": "インストール済み、まだ有効ではありません",
       "agent_unverified": "確認に失敗",
       "agent_wrong_version": "バージョンが違います",
@@ -7803,6 +7804,13 @@
       "retry": "再試行",
       "retry_failed": "再試行を開始できませんでした（{{reason}}）。"
     },
+    "kiroCliRemovedNotice": {
+      "title": "{{productName}} は Kiro CLI を使用しなくなりました",
+      "engine": "{{productName}} には独自の Kiro Agent エンジンが含まれるようになったため、Kiro CLI は不要になり、使用されなくなりました。",
+      "setup": "このバージョンでセットアップが変わります。保存済みの Kiro CLI の選択は、Kiro Agent で実行されるようになりました。別の harness は［設定 > Agent Harness］で選べます。",
+      "open_settings": "Agent Harness を開く",
+      "got_it": "OK"
+    },
     "kiroSignInNotice": {
       "sign_in_expired": "サインインが失効しました。",
       "expired_detail": "セッションとエージェントの作業を再開するには、再度サインインしてください。",
@@ -8320,13 +8328,9 @@
     "firstRunHarnessSetup": {
       "aside_headline": "エージェントを設定",
       "aside_body": "Kiro にサインインするか、自分のハーネスを使います。あとで設定で変更できます。",
-      "signed_in": "サインイン済み",
-      "not_signed_in": "未サインイン",
       "set_up_later": "あとで設定",
       "continue": "続ける",
       "back": "戻る",
-      "kiro_cli_sign_in_title": "Kiro CLI にサインイン",
-      "kiro_cli_sign_in_body": "ターミナルでこれらのコマンドのどれかを実行してから、「サインインを再確認」を押してください。",
       "ready_title": "準備完了",
       "one_more_step": "あと 1 ステップ",
       "ready_body": "新しいチャットは {{name}} を使います。",
@@ -8340,8 +8344,8 @@
       "bring_your_harness": "自分のハーネスを使う",
       "without_sign_in": "Kiro にサインインしないと、内蔵ハーネスと Kiro モデルは使えません。",
       "sign_in_save_failed": "セットアップを完了できませんでした。「{{button}}」を押してもう一度お試しください。",
-      "continue_with_kiro": "Kiro で続ける",
-      "continue_with_kiro_cli": "Kiro CLI で続ける"
+      "signs_in_with_api_key": "チャットはこのゲートウェイに設定された KIRO_API_KEY でサインインします。",
+      "continue_with_kiro": "Kiro で続ける"
     },
     "guideLinkNotice": {
       "unknown": "このバージョンにはこの場所がありません。",

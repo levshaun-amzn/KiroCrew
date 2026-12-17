@@ -4473,6 +4473,7 @@
       "other_agents_list_label": "कोडिंग एजेंट",
       "agent_installed": "इंस्टॉल है",
       "agent_not_installed": "इंस्टॉल नहीं",
+      "agent_policy_denied": "नीति द्वारा अवरुद्ध",
       "agent_restart_needed": "इंस्टॉल है, अभी सक्रिय नहीं",
       "agent_unverified": "जाँच विफल",
       "agent_wrong_version": "गलत संस्करण",
@@ -7949,6 +7950,13 @@
       "retry": "फिर से कोशिश करो",
       "retry_failed": "दोबारा कोशिश शुरू नहीं हुई ({{reason}})।"
     },
+    "kiroCliRemovedNotice": {
+      "title": "{{productName}} अब Kiro CLI का उपयोग नहीं करता",
+      "engine": "{{productName}} में अब अपना Kiro Agent इंजन शामिल है, इसलिए उसे Kiro CLI की ज़रूरत नहीं है और वह इसका उपयोग नहीं करता।",
+      "setup": "इस संस्करण में आपका सेटअप बदलता है: सहेजा गया Kiro CLI विकल्प अब Kiro Agent पर चलता है। आप Settings > Agent Harness में कोई दूसरा harness चुन सकते हैं।",
+      "open_settings": "Agent Harness खोलें",
+      "got_it": "समझ गया"
+    },
     "kiroSignInNotice": {
       "sign_in_expired": "साइन-इन समाप्त हो गया।",
       "expired_detail": "सेशन और एजेंट का काम फिर से शुरू करने के लिए फिर से साइन इन करो।",
@@ -8481,13 +8489,9 @@
     "firstRunHarnessSetup": {
       "aside_headline": "अपना एजेंट सेट करो",
       "aside_body": "Kiro में साइन इन करो या अपना हार्नेस लाओ। बाद में सेटिंग्स में बदलो।",
-      "signed_in": "साइन इन है",
-      "not_signed_in": "साइन इन नहीं है",
       "set_up_later": "बाद में सेट करो",
       "continue": "आगे बढ़ो",
       "back": "वापस",
-      "kiro_cli_sign_in_title": "Kiro CLI में साइन इन करो",
-      "kiro_cli_sign_in_body": "टर्मिनल में इनमें से कोई कमांड चलाओ, फिर \"साइन-इन फिर से जाँचो\" दबाओ।",
       "ready_title": "सब तैयार है",
       "one_more_step": "एक कदम और",
       "ready_body": "नई चैट {{name}} इस्तेमाल करेंगी।",
@@ -8501,8 +8505,8 @@
       "bring_your_harness": "अपना हार्नेस लाओ",
       "without_sign_in": "Kiro में साइन इन किए बिना बिल्ट-इन हार्नेस और Kiro मॉडल नहीं मिलेंगे।",
       "sign_in_save_failed": "सेटअप पूरा नहीं हो सका। फिर से कोशिश करने के लिए \"{{button}}\" दबाओ।",
-      "continue_with_kiro": "Kiro के साथ जारी रखो",
-      "continue_with_kiro_cli": "Kiro CLI के साथ जारी रखो"
+      "signs_in_with_api_key": "चैट इस गेटवे पर सेट KIRO_API_KEY से साइन इन करती हैं।",
+      "continue_with_kiro": "Kiro के साथ जारी रखो"
     },
     "guideLinkNotice": {
       "unknown": "इस वर्ज़न में यह जगह नहीं है।",

@@ -1023,6 +1023,12 @@ export function AgentBackendTab() {
           {i18nT('pages.developer.agentBackendTab.not_offered_by_this_build')}
         </p>
       )
+    if (row?.policy_denied === true)
+      return (
+        <p className="text-[13px] leading-relaxed text-text" data-testid="agent-policy-denied">
+          {row.policy_refusal || i18nT('components.kiroPrerequisiteGate.agent_policy_denied')}
+        </p>
+      )
     if (row?.sandbox_refusal)
       return (
         <p className="text-[13px] leading-relaxed text-text">

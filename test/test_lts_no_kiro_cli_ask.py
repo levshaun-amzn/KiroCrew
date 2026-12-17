@@ -56,17 +56,45 @@ class TestSnapshotNamesTheBundleRoute:
         assert snapshot["kiro_cli_offered"] is False
 
     @pytest.mark.asyncio
-    async def test_an_oss_snapshot_keeps_its_shape(self, tmp_path, monkeypatch) -> None:
+    async def test_an_oss_snapshot_that_runs_kiro_cli_keeps_its_shape(
+        self, tmp_path, monkeypatch
+    ) -> None:
         _edition(monkeypatch, lts=False)
+        monkeypatch.setattr(
+            "kiro_crew.kiro_prerequisite_probe._kiro_cli_outside_installation", lambda: False
+        )
 
         def never() -> bool:
-            raise AssertionError("an oss snapshot must not resolve the KAS route")
+            raise AssertionError("this oss snapshot must not resolve the KAS route")
 
         monkeypatch.setattr(KiroPrerequisiteService, "_kas_bundle_route", staticmethod(never))
 
         snapshot = await _service(tmp_path).snapshot()
 
         assert "kas_bundle_route" not in snapshot
+        assert "kiro_cli_offered" not in snapshot
+        assert "kiro_cli_unused" not in snapshot
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("route", [True, False])
+    async def test_an_oss_snapshot_where_nothing_runs_kiro_cli_says_so(
+        self, tmp_path, monkeypatch, route
+    ) -> None:
+        # First run included: no selectable harness runs kiro-cli, so the gate
+        # shows no kiro-cli screen. Only LTS stops offering Kiro CLI.
+        _edition(monkeypatch, lts=False)
+        monkeypatch.setattr(
+            "kiro_crew.kiro_prerequisite_probe._kiro_cli_outside_installation", lambda: True
+        )
+        monkeypatch.setattr(
+            KiroPrerequisiteService, "_kas_bundle_route", staticmethod(lambda: route)
+        )
+
+        snapshot = await _service(tmp_path).snapshot()
+
+        assert snapshot["initial_setup_complete"] is False
+        assert snapshot["kiro_cli_unused"] is True
+        assert snapshot["kas_bundle_route"] is route
         assert "kiro_cli_offered" not in snapshot
 
 
@@ -93,11 +121,27 @@ class TestNonOwnerPayload:
     @pytest.mark.asyncio
     async def test_the_lts_route_reaches_a_non_owner(self, tmp_path, monkeypatch) -> None:
         body = await self._non_owner_body(
-            tmp_path, monkeypatch, {"ready": False, "kas_bundle_route": True}
+            tmp_path,
+            monkeypatch,
+            {"ready": False, "kiro_cli_offered": False, "kas_bundle_route": True},
         )
         assert body["setup_allowed"] is False
         assert body["kas_bundle_route"] is True
         assert body["kiro_cli_offered"] is False
+
+    @pytest.mark.asyncio
+    async def test_an_oss_engine_only_state_reaches_a_non_owner(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        # The OSS facts pass through as they are: no LTS ``kiro_cli_offered``.
+        body = await self._non_owner_body(
+            tmp_path,
+            monkeypatch,
+            {"ready": False, "kiro_cli_unused": True, "kas_bundle_route": True},
+        )
+        assert body["kiro_cli_unused"] is True
+        assert body["kas_bundle_route"] is True
+        assert "kiro_cli_offered" not in body
 
     @pytest.mark.asyncio
     async def test_a_failed_lts_probe_still_carries_the_route(self, tmp_path, monkeypatch) -> None:

@@ -4223,13 +4223,11 @@
 0.316 test/test_kas_auth_whoami.py
 0.876 test/test_kas_auto_approve.py
 0.058 test/test_kas_bot_chat.py
-0.776 test/test_kas_build_default_route.py
 0.229 test/test_kas_builder_id_profile_arn.py
 0.077 test/test_kas_bundle.py
 1.027 test/test_kas_bundle_api.py
 0.822 test/test_kas_bundle_endpoints.py
 0.203 test/test_kas_bundle_hooks_parity.py
-1.213 test/test_kas_bundle_nightly_default.py
 0.020 test/test_kas_bundle_publish.py
 1.847 test/test_kas_bundle_readiness_gate.py
 0.057 test/test_kas_bundle_route_predicate.py
@@ -4353,7 +4351,6 @@
 6.656 test/test_kas_reopen_parking.py
 0.346 test/test_kas_reproject_unattended_claims.py
 2.090 test/test_kas_route.py
-0.731 test/test_kas_route_sharing_preview.py
 0.525 test/test_kas_runs_here.py
 13.375 test/test_kas_sandbox_rule_web_entries.py
 0.009 test/test_kas_session_start_queue.py
@@ -4367,7 +4364,6 @@
 6.871 test/test_kas_sign_in_registry_cases.py
 27.307 test/test_kas_skill_scope.py
 0.995 test/test_kas_spawn.py
-0.424 test/test_kas_spawn_chat_sibling.py
 3.371 test/test_kas_spec_builtin_grant.py
 0.778 test/test_kas_spec_carry.py
 5.241 test/test_kas_spec_denies.py

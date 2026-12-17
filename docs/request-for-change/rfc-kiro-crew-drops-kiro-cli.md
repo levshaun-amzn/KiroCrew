@@ -192,6 +192,16 @@ the absence of another harness while the references are removed
 Entry condition: phases 1 to 3 are on main and the sign-in validation named
 under Non-goals has passed for all four identity types.
 
+Phase 4 lands in two parts. 4a makes the harness unreachable: Kiro CLI leaves
+the selectable set and the governance floor, every stored or requested
+`"kiro"` resolves to KAS, the policy id is aliased, the gateway's kiro-cli
+start-up probe and the CLI's verdict probe are gone, and the Agent Harness
+panel lists no Kiro CLI row. 4b deletes the code 4a leaves unreachable
+(`acp/harness/kiro.py`, the client's kiro-cli launch arm, `kiro_cli*.py`, the
+`KIROCREW_KIRO_BIN` test seam the offline tests and the scripted test model
+still use) together with the tests that drive it; the exit criteria below are
+4b's.
+
 Exit criteria: `git grep -n 'kiro-cli' src/kiro_crew` returns only the
 migration notice and the stored-value reader; no subprocess argv names
 `kiro-cli`.
@@ -210,7 +220,8 @@ migration notice and the stored-value reader; no subprocess argv names
   (`~/.kiro/agents` specs it wrote for the v2 harness, `cli.json`). It deletes
   nothing the user owns.
 - **Governance.** A policy that names the backend `"kiro"` (`POLICY_ID_KIRO`)
-  is an open question below.
+  is read as naming `"kas"` (open question 1, settled). KAS is the floor in
+  every build; outside LTS an explicit deny of it removes it.
 
 ## Known cost
 
@@ -282,10 +293,13 @@ where it reverses it, ships a superseding entry in its own pull request, as
 
 ## Open questions
 
-1. A governance policy that allows backend `"kiro"` and denies `"kas"`: refuse
-   the session with a message naming the policy (the conservative choice), or
-   map the allow onto KAS? Recommended: refuse, since mapping would widen what
-   the operator allowed.
+1. A governance policy that names backend `"kiro"`. Settled by the maintainer
+   ruling at
+   https://github.com/kirodotdev/KiroCrew/issues/21843#issuecomment-7812521302:
+   `"kiro"` names KAS for allow and deny alike: a deny of either id denies
+   KAS, asked through the scope's own matcher and logged, and the policy file
+   is never rewritten. A policy that allows `"kiro"` and denies `"kas"`
+   therefore denies KAS.
 2. Should `kirocrew doctor` offer to uninstall kiro-cli? Recommended: no; it
    names kiro-cli as unused and leaves it.
 3. How long does the one-time notice for a stored `"kiro"` stay before the
