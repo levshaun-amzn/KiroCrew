@@ -8372,7 +8372,13 @@ leaves the name free puts the claimed tree back at its name, so the installed co
 its opt-out stay and the update is retried on the next sync. A diverged tree is set
 aside, and reported, once the packaged copy (or a concurrent sync's) holds the name,
 or when putting it back fails. The report is a bell note in the dashboard's language
-(`skill_set_aside`, `app-notifications.md` § Localized copy (client)).
+(`skill_set_aside`, `app-notifications.md` § Localized copy (client)). The deploy
+layer's `_register_core_skills` removes and recopies every managed deploy skill
+(Artifact Deploy, deploy-web) on each gateway start, so it carries the switch the
+same way: it reads the opt-out off the managed copy before removing it, and copies
+the packaged tree with `_carried_skill_md` and `_copy_with_carried_skill_md`. A
+copy whose switch is on is still the packaged tree verbatim
+(`test/test_deploy_skill_opt_out_carry.py`).
 
 **Retired generated skill cleanup.** `skills.remove_retired_conductor_skill()`
 removes `skills/conductor/SKILL.md` only when a descriptor-pinned, capped read has
