@@ -145,6 +145,8 @@ _WAKES_MAX = 256
 #: holds many; kept past the origins so a dropped frame never shifts which origin
 #: a later turn takes.
 _WAKE_FRAMES_MAX = 4 * _WAKES_MAX
+#: The key prefix of a native Slack thread's own session (``constants.SLACK_NAMESPACE``).
+_NATIVE_SLACK_PREFIX = "slack:"
 
 
 def preview_on(cfg: Any = None) -> bool:
@@ -345,6 +347,9 @@ class _Session:
     wake_frames: list[object] = field(default_factory=list)
     #: The wake whose frames the reader receives now: its first chunk names the reason.
     wake_current: dict[str, Any] | None = None
+    #: A job's wake turn runs in the engine now, whoever reads it (or nobody yet): from
+    #: its ``turn_start`` to its ``turn_end``, the engine's exit or the session's end.
+    wake_running: bool = False
 
     def running(self) -> list[BackgroundTask]:
         return [t for t in self.tasks.values() if t.status == STATUS_RUNNING]
@@ -472,6 +477,7 @@ class BackgroundTaskStore:
         for session_id, sess in list(self._records.items()):
             if sess.runtime_tag != runtime_tag:
                 continue
+            sess.wake_running = False  # the engine that ran it is gone
             ended = self.end_running(session_id, STATUS_OUTCOME_UNKNOWN, notice=notice)
             if ended:
                 out[session_id] = ended
@@ -564,6 +570,30 @@ class BackgroundTaskStore:
                 del sess.wake_frames[0]  # unread that long: its turn stays unread
         return True
 
+    def note_wake_running(self, session_id: str, running: bool) -> None:
+        """A job's wake turn on *session_id* started (*running*) or ended."""
+        sess = self._records.get(session_id)
+        if sess is not None:
+            sess.wake_running = running
+
+    def unattended_wake_keys(self) -> frozenset[str]:
+        """The native Slack session keys a job's wake turn runs on now, unattended.
+
+        Only a native Slack thread's own key (``slack:<thread ts>``): a dashboard chat's
+        job-end turn keeps main's rules. Read by the owner-data gate
+        (``dashboard.shared_turn``).
+        """
+        return frozenset(
+            sess.session_key
+            for sess in list(self._records.values())
+            if sess.wake_running and sess.session_key.startswith(_NATIVE_SLACK_PREFIX)
+        )
+
+    def holds_job_wake(self, session_id: str, frame: object) -> bool:
+        """Whether *frame* is a job's wake :meth:`is_job_wake` has not taken yet."""
+        sess = self._records.get(session_id)
+        return sess is not None and any(taken is frame for taken in sess.wake_frames)
+
     def is_job_wake(self, session_id: str, frame: object) -> bool:
         """Whether :meth:`note_wake_start` took *frame* as a job's wake (once per frame)."""
         sess = self._records.get(session_id)
@@ -652,6 +682,11 @@ class BackgroundTaskStore:
             sess = self._session(session_id, "")
         sess.session_key = session_key
         sess.listener = listener
+        if session_key:
+            for other in list(self._records.values()):
+                if other is not sess and other.session_key == session_key:
+                    # The key's session was replaced: the old one runs no turn now.
+                    other.wake_running = False
         self._settle_interrupted(session_key, sess.tasks)
 
     def _settle_interrupted(self, session_key: str, task_ids: Any) -> None:
@@ -847,9 +882,17 @@ class BackgroundTaskStore:
 
     def _trim_sessions(self) -> None:
         while len(self._records) > MAX_SESSIONS:
-            victim = next((k for k, s in self._records.items() if not s.running()), None)
+            # A session whose job's wake turn runs keeps its record: the owner-data
+            # gate reads that turn's mark from it (``unattended_wake_keys``).
+            victim = next(
+                (k for k, s in self._records.items() if not s.running() and not s.wake_running),
+                None,
+            )
             if victim is None:
-                victim = next(iter(self._records))
+                victim = next(
+                    (k for k, s in self._records.items() if not s.wake_running),
+                    next(iter(self._records)),
+                )
             del self._records[victim]
 
     def _notify(self, session_id: str, sess: _Session, task: BackgroundTask) -> None:
@@ -931,6 +974,37 @@ def provider_jobs_on(provider: Any) -> bool:
 
     handle = getattr(getattr(provider, "_client", None), "_handle", None)
     return isinstance(getattr(handle, "_queue", None), KasJobsFrameQueue)
+
+
+def provider_job_wake_seq(provider: Any) -> tuple[int, int]:
+    """``(number of the pending job wake, last one ended)`` on *provider*; ``(0, 0)`` if none.
+
+    The pending wake is the one handed off now (its start frame ``_agent_turn_start``);
+    with none pending, the newest started.
+    """
+    handle = getattr(getattr(provider, "_client", None), "_handle", None)
+    started = getattr(handle, "job_wake_seq", 0)
+    ended = getattr(handle, "job_wake_ended_seq", 0)
+    if not (isinstance(started, int) and isinstance(ended, int)):
+        return 0, 0
+    pending = getattr(handle, "_agent_turn_start", None)
+    for frame, number in getattr(handle, "job_wake_starts", ()):
+        if pending is not None and frame is pending:
+            return number, ended
+    return started, ended
+
+
+def provider_wake_request(provider: Any, request_id: Any, session_key: str) -> bool:
+    """Whether *request_id* on *provider* is an ask a job's wake turn raised.
+
+    Whoever reads it: a prompt whose drain took the wake's frames over asks them too.
+    Only on a native Slack thread's own session (``slack:<thread ts>``): a dashboard
+    chat's session, a linked thread's included, keeps main's ladder.
+    """
+    if not (session_key or "").startswith(_NATIVE_SLACK_PREFIX):
+        return False
+    handle = getattr(getattr(provider, "_client", None), "_handle", None)
+    return request_id in getattr(handle, "wake_request_ids", ())
 
 
 def provider_engine_has_jobs(provider: Any) -> bool | None:
@@ -1030,6 +1104,41 @@ def chat_gets_jobs(session_key: str, agent: str) -> bool:
     )
 
 
+#: Native Slack thread key -> whether its last typed turn ran it bound to a Bot or a
+#: Crew agent record (``note_slack_binding``), newest last. Bounded: the oldest goes.
+_SLACK_BINDINGS: dict[str, bool] = {}
+_SLACK_BINDINGS_CAP = 1024
+_SLACK_BINDINGS_LOCK = threading.Lock()
+
+
+def note_slack_binding(session_key: str, *, bound: bool) -> None:
+    """Record, before a Slack thread's session starts, whether a Bot binding runs it."""
+    if not session_key:
+        return
+    with _SLACK_BINDINGS_LOCK:
+        _SLACK_BINDINGS.pop(session_key, None)
+        if len(_SLACK_BINDINGS) >= _SLACK_BINDINGS_CAP:
+            _SLACK_BINDINGS.pop(next(iter(_SLACK_BINDINGS)), None)
+        _SLACK_BINDINGS[session_key] = bound is True
+
+
+def slack_thread_unbound(session_key: str) -> bool:
+    """Whether the thread's last typed turn ran it with no Bot binding; unknown is False.
+
+    A session no typed turn started (a key the record forgot, or one another path opened)
+    reads as bound, so it states jobs off.
+    """
+    with _SLACK_BINDINGS_LOCK:
+        return _SLACK_BINDINGS.get(session_key) is False
+
+
+def native_slack_gets_jobs(session_key: str, agent: str) -> bool:
+    """Whether a chat of *session_key* on *agent* is a native Slack thread jobs are for."""
+    from kiro_crew.acp.kas_background_jobs import is_native_slack_chat
+
+    return is_native_slack_chat(session_key, agent)
+
+
 def jobs_need_cold_start(session_key: str, agent: str | None) -> bool:
     """Whether a new KAS session for *session_key* must skip the warm pool.
 
@@ -1037,12 +1146,16 @@ def jobs_need_cold_start(session_key: str, agent: str | None) -> bool:
     queue reads no wake; a chat that gets jobs cold-starts instead. False while the
     preview is off, so the pool is used as on main. Blocking (config reads).
     """
-    from kiro_crew.acp.kas_background_jobs import run_reads_jobs, started_turns_on
+    from kiro_crew.acp.kas_background_jobs import (
+        chat_type_gets_jobs,
+        run_reads_jobs,
+        started_turns_on,
+    )
 
     return (
         preview_on()
         and started_turns_on()
-        and (chat_gets_jobs(session_key, agent or "") or run_reads_jobs(session_key))
+        and (chat_type_gets_jobs(session_key, agent or "") or run_reads_jobs(session_key))
     )
 
 
@@ -1118,6 +1231,9 @@ __all__ = [
     "JOB_CHAT_KINDS",
     "chat_gets_jobs",
     "chat_kind",
+    "native_slack_gets_jobs",
+    "note_slack_binding",
+    "slack_thread_unbound",
     "contract_jobs_on",
     "jobs_need_cold_start",
     "JobCallError",
