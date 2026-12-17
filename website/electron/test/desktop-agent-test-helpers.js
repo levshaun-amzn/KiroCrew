@@ -129,7 +129,13 @@ function fakeBrowserWindowClass() {
     showInactive() { this.record("showInactive"); this.visible = true; }
     show() { this.record("show"); this.visible = true; }
     focus() { this.record("focus"); }
-    hide() { this.record("hide"); this.visible = false; }
+    // As Electron does, a window that hides emits `hide`.
+    hide() {
+      this.record("hide");
+      const was = this.visible;
+      this.visible = false;
+      if (was) this.emit("hide");
+    }
     isVisible() { return this.visible; }
     isDestroyed() { return this.destroyed; }
     destroy() {

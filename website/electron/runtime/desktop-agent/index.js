@@ -29,6 +29,13 @@
 // stop of its own, since a second one would find the first winding down and
 // end the turn hard. The panel's own Stop button is the panel's one request.
 //
+// The panel never listens while its window is hidden. Whatever hid it (the
+// agent turned off, the gateway no longer this app's, the panel's own hide,
+// macOS), the window's `hide` tells the panel's document so
+// (`desktop-agent:panel-hidden`), and the document ends its listening. A
+// document that reports listening while the window is hidden (a press it heard
+// only after the window hid) is told the same.
+//
 // The Ask app (native/ask-app/) reaches the panel through one link the
 // deep-link handler hands here: `kirocrew://ask` is `ask()`, which shows the
 // panel as the tray's Ask does, but the panel hears `desktop-agent:summon`,
@@ -147,6 +154,7 @@ function init({
     openExternal,
     log,
     onGone: () => panelGone(),
+    onHidden: () => tellHidden(),
   });
   const mic = createMicOwner({ webContents, systemPreferences, platform, backendUrl, log });
   const hotkey = createDesktopAgentHotkey({
@@ -212,6 +220,11 @@ function init({
       }
       return;
     }
+  }
+
+  /** The panel's document ends its listening: nothing on screen could end it. */
+  function tellHidden() {
+    panel.notify("desktop-agent:panel-hidden");
   }
 
   // The agent turned off, or this app no longer runs its gateway: the panel
@@ -387,7 +400,12 @@ function init({
         reports += 1;
         orphaned = false;
         listening = hearing === true;
+        const hidden = !panel.isVisible();
         setLive(running === true);
+        // A window hidden before this report hid while its document was not
+        // listening yet, so the one listening now is told here. A hide setLive
+        // makes tells the document itself.
+        if (listening && hidden) tellHidden();
       },
       hidePanel: () => panel.hide(),
       // Settings' Open: only while the panel could show, as the button reads it.

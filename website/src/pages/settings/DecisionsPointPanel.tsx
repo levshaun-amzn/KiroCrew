@@ -1,3 +1,4 @@
+import InfoTip from '../../components/InfoTip'
 import { SettingsToggle, SettingsSelect } from '../../components/settings'
 import {
   DECISIONS_LANE_LLM,
@@ -109,15 +110,12 @@ export function DecisionsPointPanel({
         <span className="font-semibold text-text-strong" title={name}>
           {name}
         </span>
-        {/* The identifier stays mono and untranslated — it is the string a reader greps
-            the decision log for, and the muted prefix says so, since the token alone
-            reads as a second, unexplained name. */}
-        <span className="text-[11px] text-muted">
-          {i18nT('pages.developer.featurePreviewsTab.decisions_point_logged_as')}{' '}
-          <span className="font-mono" title={row.id}>
-            {row.id}
-          </span>
-        </span>
+        {/* The identifier stays untranslated: it is the string a reader greps the
+            decision log for, so the tip names it with the prefix that says so. In a
+            tip rather than the heading, where the token reads as a second name. */}
+        <InfoTip
+          text={`${i18nT('pages.developer.featurePreviewsTab.decisions_point_logged_as')} ${row.id}`}
+        />
       </div>
       <p className="text-[12px] text-text m-0">{what}</p>
       {/* Which control the overview's "needs your OK" chip meant. The chip is on the

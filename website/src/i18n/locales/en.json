@@ -10332,7 +10332,12 @@
       "status_done": "Done",
       "step_not_done": "Not done",
       "step_count": "×{{n}}",
-      "voice_setup": "Set up voice input in Settings"
+      "voice_setup": "Set up voice input in Settings",
+      "take_heard_chip": "Send what you said",
+      "stop_listening": "Stop listening",
+      "stop_voice": "Stop voice",
+      "listening_ended": "Listening stopped",
+      "status_speaking": "Speaking"
     },
     "step": {
       "an_app": "an app",

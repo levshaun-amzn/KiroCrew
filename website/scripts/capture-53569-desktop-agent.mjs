@@ -34,7 +34,11 @@
  * to the mark, the mark opened to the island and closed again, an approval
  * that opens it by itself, and the mark the finished run leaves
  * (`island-transitions.webm`, and `.mp4` when ffmpeg is on PATH or at
- * `FFMPEG`).
+ * `FFMPEG`); and a video of a hands-free session (`hands-free-panel`): the
+ * shortcut opens listening, the words heard fill the field, the utterance that
+ * names the agent goes as a request, the run answers, the session listens on
+ * in the pill, and two Escapes close it. `DA_ONLY=hands-free` records only
+ * that video.
  *
  * Runs the REAL built SPA (website/dist) on loopback with every /api/** call and
  * the desktop app's bridge (`window.desktopAgentAPI`) answered from fixtures: no
@@ -125,8 +129,9 @@ const QUESTION = {
   }],
 }
 
-/** `GET /api/config/stt`: voice on or off. */
-const voiceConfig = on => ({ enabled: on, available: true, provider: 'local', dictation_panel: false })
+/** `GET /api/config/stt`: voice on or off, and streaming, which a hands-free
+ *  session needs. */
+const voiceConfig = (on, streaming = false) => ({ enabled: on, available: true, provider: 'local', dictation_panel: false, streaming })
 
 /** The desktop app's bridge, as the panel window's preload exposes it. */
 function installBridge(page, bridge) {
@@ -231,17 +236,27 @@ function paintBackdrop(page, theme) {
  * first. `ctl.setState` answers the State with *next* from now on and pushes
  * it on the socket, as the gateway does; `ctl.push` sends any socket frame,
  * and `ctl.history` is the chat's rows (and any other field) a later read of it answers.
+ * `ctl.stt` holds the speech streams the panel opened (`/api/ws/stt`), each
+ * told `ready` as it opens; `ctl.hear` sends a frame on the newest.
  */
 async function openPanel(context, base, theme, scene) {
   const page = await context.newPage()
   logPageProblems(page)
   const sockets = []
+  const stt = []
   let current = scene.state
   const detail = { running: !!scene.running, has_more: false, total: (scene.rows || []).length, queue: [], messages: scene.rows || [] }
   await installBridge(page, { ...BRIDGE, ...scene.bridge })
   await stubDashboardApi(page, {
     slots: [chatRow], theme,
-    onWebSocket: ws => { sockets.push(ws) },
+    onWebSocket: ws => {
+      if (!new URL(ws.url()).pathname.startsWith('/api/ws/stt')) {
+        sockets.push(ws)
+        return
+      }
+      stt.push(ws)
+      ws.send(JSON.stringify({ type: 'ready' }))
+    },
     localStorageEntries: { 'mc-privacy-notice-v1': '1', 'mc-desktop-agent-input': scene.input || 'voice' },
     extra: async (path, route) => {
       const method = route.request().method()
@@ -250,13 +265,15 @@ async function openPanel(context, base, theme, scene) {
       if (path.startsWith('/api/computer-use/desktop-agent/')) return json(route, path.endsWith('/panel-input') ? { ok: true } : current), true
       if (path === `/api/chat/slots/${SLOT}`) return json(route, detail), true
       if (path === '/api/ask-question/pending') return json(route, scene.questions || []), true
-      if (path === '/api/config/stt') return json(route, voiceConfig(scene.voice !== false)), true
+      if (path === '/api/config/stt') return json(route, voiceConfig(scene.voice !== false, scene.streaming === true)), true
       return false
     },
   })
   await paintBackdrop(page, theme)
   const ctl = {
     sockets,
+    stt,
+    hear: (type, data = {}) => stt.at(-1)?.send(JSON.stringify({ type, ...data })),
     setState: next => {
       current = next
       for (const ws of sockets) ws.send(JSON.stringify({ type: 'desktop_agent_state', data: next }))
@@ -420,7 +437,10 @@ const PANEL_SCENES = [
       await listening.waitFor({ timeout: 1_000 })
     },
     check: async page => {
-      await switchOffers(page, 'Type instead', 'keyboard')
+      // While it listens, Stop listening, a stop sign, takes the switch's place.
+      const stop = page.getByTestId('desktop-agent-stop-listening')
+      assert('Stop listening shows', (await stop.getAttribute('aria-label')) === 'Stop listening' && (await stop.locator('.lucide-circle-stop').count()) === 1)
+      assert('in the switch\'s place', (await page.getByTestId('desktop-agent-mode').count()) === 0)
       assert('the listening ghost', (await ghostMoodOf(page)) === 'listening')
       assert('still the pill', (await panelOf(page).getAttribute('data-view')) === 'pill')
     },
@@ -1148,27 +1168,19 @@ const FFMPEG = process.env.FFMPEG || 'ffmpeg'
 const onSlot = row => ({ slot: SLOT, ...row })
 
 /**
- * One run on the one surface, as a video: the pill, a send that folds it to
- * the mark, the mark opened to the island and closed again, an approval that
- * opens it by itself and closes it once allowed, and the mark the finished
- * run leaves. Each step waits for the surface to settle, then holds so the
- * eye can follow it.
+ * The panel page for *scene* in a context that records it, once its surface
+ * settled: `lead` is how far into the recording that was (the page's load
+ * before it is not the panel), and `hold`, `settle` and `press` pace a step so
+ * the eye can follow it.
  */
-async function transitionsVideo(browser, base) {
+async function recordPanel(browser, base, scene) {
   const dir = mkdtempSync(join(tmpdir(), 'da-video-'))
   const context = await browser.newContext({
     viewport: PANEL, deviceScaleFactor: 2, permissions: ['microphone'],
     recordVideo: { dir, size: PANEL },
   })
   const started = Date.now()
-  const { page, ctl } = await openPanel(context, base, 'light', {
-    state: agentState(), input: 'typing', view0: 'pill',
-    routes: (path, route, method) => {
-      if (method !== 'POST') return false
-      if (path === '/api/chat' || path === `/api/chat/slots/${SLOT}/approve`) return json(route, { ok: true }).then(() => true)
-      return false
-    },
-  })
+  const { page, ctl } = await openPanel(context, base, 'light', scene)
   await surfaceSettled(page)
   const lead = (Date.now() - started) / 1000
   const hold = ms => page.waitForTimeout(ms)
@@ -1178,6 +1190,49 @@ async function transitionsVideo(browser, base) {
     await page.getByTestId(testId).click()
     await page.mouse.move(PANEL.width - 1, PANEL.height - 1)
   }
+  return { dir, context, page, ctl, lead, hold, settle, press }
+}
+
+/** Ends *rec*'s recording and writes it from its `lead` on as `<name>.webm`,
+ *  and `<name>.mp4` when ffmpeg runs. */
+async function saveVideo(rec, name) {
+  const video = rec.page.video()
+  await rec.page.close()
+  await rec.context.close()
+  const raw = await video.path()
+  const webm = `${OUT}/${name}.webm`
+  const mp4 = `${OUT}/${name}.mp4`
+  try {
+    const from = ['-y', '-loglevel', 'error', '-ss', rec.lead.toFixed(2), '-i', raw]
+    execFileSync(FFMPEG, [...from, '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '32', '-an', webm])
+    execFileSync(FFMPEG, [...from, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', '-movflags', '+faststart', '-an', mp4])
+    results.push(webm, mp4)
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err
+    copyFileSync(raw, webm)
+    results.push(webm)
+    console.log('no ffmpeg: the video keeps the page load and has no .mp4')
+  }
+  rmSync(rec.dir, { recursive: true, force: true })
+}
+
+/** The chat's POSTs a recorded run makes, each taken. */
+const takePosts = (path, route, method) => {
+  if (method !== 'POST') return false
+  if (path === '/api/chat' || path === `/api/chat/slots/${SLOT}/approve`) return json(route, { ok: true }).then(() => true)
+  return false
+}
+
+/**
+ * One run on the one surface, as a video: the pill, a send that folds it to
+ * the mark, the mark opened to the island and closed again, an approval that
+ * opens it by itself and closes it once allowed, and the mark the finished
+ * run leaves. Each step waits for the surface to settle, then holds so the
+ * eye can follow it.
+ */
+async function transitionsVideo(browser, base) {
+  const rec = await recordPanel(browser, base, { state: agentState(), input: 'typing', view0: 'pill', routes: takePosts })
+  const { page, ctl, hold, settle, press } = rec
   await hold(800)
 
   // The pill: the person types and sends, and the surface folds to the mark.
@@ -1223,26 +1278,82 @@ async function transitionsVideo(browser, base) {
   ctl.setState(agentState({ state: 'idle', reason: 'done' }))
   await page.locator('[data-testid="desktop-agent-mark-face"][data-ending="done"]').waitFor({ timeout: 10_000 })
   await settle(1600)
+  await saveVideo(rec, 'island-transitions')
+}
 
-  const video = page.video()
-  await page.close()
-  await context.close()
-  const raw = await video.path()
-  const webm = `${OUT}/island-transitions.webm`
-  const mp4 = `${OUT}/island-transitions.mp4`
-  try {
-    // From the pill on: the page's load before it is not the panel.
-    const from = ['-y', '-loglevel', 'error', '-ss', lead.toFixed(2), '-i', raw]
-    execFileSync(FFMPEG, [...from, '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '32', '-an', webm])
-    execFileSync(FFMPEG, [...from, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', '-movflags', '+faststart', '-an', mp4])
-    results.push(webm, mp4)
-  } catch (err) {
-    if (err.code !== 'ENOENT') throw err
-    copyFileSync(raw, webm)
-    results.push(webm)
-    console.log('no ffmpeg: the video keeps the page load and has no .mp4')
+const CALCULATOR = agentState({ state: 'running', target_app: 'Calculator' })
+const ASK_CALCULATOR = asked('open Calculator and work out 12 times 7')
+const OPENED = call('h1', 'computer_launch_app', { app: 'Calculator' }, true)
+const PRESSED = call('h2', 'computer_click', { app: 'Calculator', element: 4 }, true)
+const ANSWER = said('12 times 7 is 84. It is on the Calculator display.')
+const statusOf = page => page.getByTestId('desktop-agent-status').innerText()
+
+/**
+ * A hands-free session, as a video. The shortcut opens listening; the speech
+ * stream's words fill the field; the utterance that names the agent leaves it
+ * at its endpoint and goes as a request; the run answers under the mark; the
+ * session listens on in the pill; and two Escapes close it. The speech stream
+ * is the fixture's: it says `ready` as it opens, then the frames below.
+ */
+async function handsFreeVideo(browser, base) {
+  const rec = await recordPanel(browser, base, { state: agentState(), input: 'voice', view0: 'pill', streaming: true, routes: takePosts })
+  const { page, ctl, hold, settle } = rec
+  await hold(800)
+
+  // The shortcut opens a session: one duplex capture on a stream that ends
+  // each utterance on silence.
+  await page.evaluate(() => window.__desktopAgentFixture.presses.forEach(cb => cb()))
+  await page.waitForFunction(() => document.querySelector('[data-testid="desktop-agent-ghost"]')?.getAttribute('data-mood') === 'listening', null, { timeout: 10_000 })
+  assert('listening', (await statusOf(page)) === 'Listening')
+  // The stream opens once the microphone is the capture's.
+  for (let waited = 0; ctl.stt.length === 0 && waited < 10_000; waited += 100) await hold(100)
+  assert('one speech stream, ended on silence', ctl.stt.length === 1 && new URL(ctl.stt[0].url()).searchParams.get('endpoint') === 'vad', ctl.stt.map(ws => ws.url()).join())
+  await settle(900)
+
+  // The words heard fill the field as they come.
+  const heard = 'Kiro, open Calculator and work out 12 times 7'
+  const words = heard.split(' ')
+  for (let n = 1; n <= words.length; n += 1) {
+    ctl.hear('partial', { text: words.slice(0, n).join(' ') })
+    await hold(140)
   }
-  rmSync(dir, { recursive: true, force: true })
+  ctl.hear('final', { text: heard })
+  await page.waitForFunction(want => document.querySelector('[data-testid="desktop-agent-field"]')?.value === want, heard, { timeout: 5_000 })
+  await hold(700)
+
+  // Its end: it named the agent, so it goes as a request without the name.
+  ctl.hear('endpoint', { complete: true })
+  await viewIs(page, 'mark')
+  ctl.setState(CALCULATOR)
+  for (const row of [ASK_CALCULATOR, OPENED, PRESSED]) {
+    await hold(500)
+    ctl.push('chat_message', onSlot(row))
+  }
+  await settle(900)
+  assert('the run reads Working while the session listens', (await chipText(page)).includes('Working'))
+
+  // The run answers, and the session listens on in the pill.
+  ctl.push('chat_chunk', { slot: SLOT, seq: 1, content: ANSWER.content })
+  await hold(200)
+  ctl.history([ASK_CALCULATOR, OPENED, PRESSED, ANSWER])
+  ctl.push('chat_done', { slot: SLOT, ts: stamp })
+  ctl.setState(agentState({ state: 'idle', reason: 'done' }))
+  await page.locator('[data-testid="desktop-agent-mark-face"][data-ending="done"]').waitFor({ timeout: 10_000 })
+  assert('the reply under the mark', (await captionText(page)).includes('84'))
+  await viewIs(page, 'pill')
+  await page.waitForFunction(() => document.querySelector('[data-testid="desktop-agent-ghost"]')?.getAttribute('data-mood') === 'listening', null, { timeout: 10_000 })
+  assert('the panel stays up', (await page.evaluate(() => window.__desktopAgentFixture.hidden)) === 0)
+  await settle(1400)
+
+  // Two Escapes close the session; the panel stays, idle.
+  await page.keyboard.press('Escape')
+  await hold(150)
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => document.querySelector('[data-testid="desktop-agent-ghost"]')?.getAttribute('data-mood') === 'idle', null, { timeout: 5_000 })
+  assert('listening closed', (await statusOf(page)) !== 'Listening')
+  assert('still shown', (await page.evaluate(() => window.__desktopAgentFixture.hidden)) === 0)
+  await settle(1600)
+  await saveVideo(rec, 'hands-free-panel')
 }
 
 async function main() {
@@ -1250,21 +1361,24 @@ async function main() {
   // A fake microphone, so the listening frame records the way the panel does.
   const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
   try {
-    const panel = await browser.newContext({ viewport: PANEL, deviceScaleFactor: 2, permissions: ['microphone'] })
-    for (const theme of ['light', 'dark']) {
-      for (const scene of PANEL_SCENES) await panelFrame(panel, base, theme, scene)
+    if (process.env.DA_ONLY !== 'hands-free') {
+      const panel = await browser.newContext({ viewport: PANEL, deviceScaleFactor: 2, permissions: ['microphone'] })
+      for (const theme of ['light', 'dark']) {
+        for (const scene of PANEL_SCENES) await panelFrame(panel, base, theme, scene)
+      }
+      const settings = await browser.newContext({ viewport: SETTINGS, deviceScaleFactor: 2 })
+      for (const theme of ['light', 'dark']) {
+        for (const frame of SETTINGS_FRAMES) await settingsFrame(settings, base, theme, frame)
+      }
+      for (const theme of ['light', 'dark']) {
+        for (const frame of GUIDE_FRAMES) await guideFrame(browser, base, theme, frame)
+      }
+      for (const lang of GUIDE_LOCALES) {
+        for (const grant of ['accessibility', 'screen_recording']) await guideFrame(browser, base, 'light', { grant, lang })
+      }
+      await transitionsVideo(browser, base)
     }
-    const settings = await browser.newContext({ viewport: SETTINGS, deviceScaleFactor: 2 })
-    for (const theme of ['light', 'dark']) {
-      for (const frame of SETTINGS_FRAMES) await settingsFrame(settings, base, theme, frame)
-    }
-    for (const theme of ['light', 'dark']) {
-      for (const frame of GUIDE_FRAMES) await guideFrame(browser, base, theme, frame)
-    }
-    for (const lang of GUIDE_LOCALES) {
-      for (const grant of ['accessibility', 'screen_recording']) await guideFrame(browser, base, 'light', { grant, lang })
-    }
-    await transitionsVideo(browser, base)
+    await handsFreeVideo(browser, base)
   } finally {
     await browser.close()
     srv.close()

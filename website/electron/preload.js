@@ -409,13 +409,13 @@ if (!REMOTE_GATEWAY && process.platform === "darwin") {
 }
 
 // The desktop agent (runtime/desktop-agent/): its settings, opening the Ask
-// app, the panel's shortcut, Ask app summon and tray Stop, the panel's state,
-// mic claim and size, and the stop every other dashboard document hears when
-// the panel starts listening. The main process decides from the sender and the
-// gateway's owner; `offered` in `getConfig()` is false where it cannot work. A
-// shortcut press or summon that lands before the page subscribes is kept, once,
-// for its first subscriber. macOS only; absent in plain browsers and in windows
-// on another machine's gateway.
+// app, the panel's shortcut, Ask app summon, tray Stop and hidden window, the
+// panel's state, mic claim and size, and the stop every other dashboard
+// document hears when the panel starts listening. The main process decides
+// from the sender and the gateway's owner; `offered` in `getConfig()` is false
+// where it cannot work. A shortcut press or summon that lands before the page
+// subscribes is kept, once, for its first subscriber. macOS only; absent in
+// plain browsers and in windows on another machine's gateway.
 if (!REMOTE_GATEWAY && process.platform === "darwin") {
   const subscribe = (channel, cb) => {
     const handler = () => cb();
@@ -469,6 +469,8 @@ if (!REMOTE_GATEWAY && process.platform === "darwin") {
     getMicStatus: () => ipcRenderer.invoke("desktop-agent:mic-status"),
     askMic: () => ipcRenderer.invoke("desktop-agent:ask-mic"),
     onShellStop: (cb) => subscribe("desktop-agent:shell-stop", cb),
+    // The panel's window hid, whatever hid it: the panel ends its listening.
+    onPanelHidden: (cb) => subscribe("desktop-agent:panel-hidden", cb),
     onStopOtherVoice: (cb) => subscribe("desktop-agent:stop-other-voice", cb),
     claimMic: () => ipcRenderer.send("desktop-agent:claim-mic"),
     // The panel page's measured size; the main process clamps it and answers

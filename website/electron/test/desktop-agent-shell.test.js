@@ -208,7 +208,7 @@ test("the registrar's gate admits the panel while it is admitted, and no other w
 
 const API_METHODS = [
   "getConfig", "setConfig", "openAskApp", "onShortcut", "onSummon", "reportState", "hidePanel",
-  "getMicStatus", "askMic", "onShellStop", "onStopOtherVoice", "claimMic", "setPanelSize",
+  "getMicStatus", "askMic", "onShellStop", "onPanelHidden", "onStopOtherVoice", "claimMic", "setPanelSize",
 ];
 
 test("the preload exposes desktopAgentAPI with exactly the contract's methods, on macOS for a local gateway only", () => {
@@ -292,9 +292,13 @@ test("a summon never reaches a shortcut subscriber, nor a shortcut a summon subs
   assert.deepEqual(heard, ["summon", "shortcut"]);
 });
 
-test("shell stop and stop-other-voice subscribe, carry no payload, and unsubscribe", () => {
+test("shell stop, panel hidden and stop-other-voice subscribe, carry no payload, and unsubscribe", () => {
   const { api, emit, listening } = loadPreload();
-  for (const [method, channel] of [["onShellStop", "desktop-agent:shell-stop"], ["onStopOtherVoice", "desktop-agent:stop-other-voice"]]) {
+  for (const [method, channel] of [
+    ["onShellStop", "desktop-agent:shell-stop"],
+    ["onPanelHidden", "desktop-agent:panel-hidden"],
+    ["onStopOtherVoice", "desktop-agent:stop-other-voice"],
+  ]) {
     const heard = [];
     const off = api[method]((...args) => heard.push(args));
     emit(channel);

@@ -125,8 +125,9 @@ test("a press during a run is the shell's one stop: the panel shows if hidden, k
   await h.agent.whenStopSettled();
   assert.deepEqual(h.gateway.seen(), [`POST ${STOP_PATH}`], "one press, one stop request");
   assert.deepEqual(sentChannels(win.webContents), [
-    "desktop-agent:shortcut", "desktop-agent:shell-stop", "desktop-agent:shell-stop", "desktop-agent:shell-stop",
-  ], "the panel hears the shell's stop and is never asked to stop the run itself");
+    "desktop-agent:shortcut", "desktop-agent:shell-stop", "desktop-agent:shell-stop",
+    "desktop-agent:panel-hidden", "desktop-agent:shell-stop",
+  ], "the panel hears the shell's stop and its hide, and is never asked to stop the run itself");
   // A press once that stop answered is a second, deliberate one.
   press();
   (await h.gateway.next()).respond({ body: { run: { state: "stopped", reason: "person", target_app: "Notes" } } });
@@ -888,4 +889,77 @@ test("losing the gateway hides an idle panel", BOUNDED, async () => {
   h.state.ownership = "none";
   await h.agent.refresh();
   assert.equal(win.visible, false);
+});
+
+// --- the panel never listens while its window is hidden ------------------------
+
+const HIDDEN = "desktop-agent:panel-hidden";
+const hiddenNotices = (wc) => sentChannels(wc).filter((channel) => channel === HIDDEN).length;
+
+/** A shown, loaded panel whose document reports it is listening. */
+async function listeningPanel() {
+  const { h, press } = await turnedOn();
+  press();
+  const win = h.panel();
+  await win.webContents.loaded;
+  win.webContents.emit("did-finish-load");
+  await report(h, win.webContents, { live: false, listening: true });
+  assert.equal(hiddenNotices(win.webContents), 0, "a shown panel that listens is told nothing");
+  return { h, win };
+}
+
+test("every way the panel window hides tells its document once, so its listening ends", BOUNDED, async () => {
+  const hides = {
+    // Settings' Clear shortcut turns the agent off.
+    "turning the agent off": (h) => h.invoke(SET, h.dashboard(), { enabled: false }),
+    "losing the gateway": (h) => {
+      h.state.ownership = "none";
+      return h.agent.refresh();
+    },
+    "a run that ends with the agent off": async (h, win) => {
+      await report(h, win.webContents, { live: true, listening: true });
+      await h.invoke(SET, h.dashboard(), { enabled: false });
+      assert.equal(hiddenNotices(win.webContents), 0, "a live run keeps the panel");
+      await report(h, win.webContents, { live: false, listening: true });
+    },
+    "the panel's own hide": (h, win) => h.send("desktop-agent:hide", win.webContents),
+    "macOS": (_h, win) => win.emit("hide"),
+  };
+  for (const [name, hide] of Object.entries(hides)) {
+    const { h, win } = await listeningPanel();
+    await hide(h, win);
+    assert.equal(hiddenNotices(win.webContents), 1, name);
+    // A hidden window hides no further.
+    await h.agent.refresh();
+    assert.equal(hiddenNotices(win.webContents), 1, `${name}, then a refresh`);
+  }
+});
+
+test("a document that reports listening behind a hidden window is told so; the notice is never kept for later", BOUNDED, async () => {
+  const { h, press } = await turnedOn();
+  // A press the document hears only once it loads, after its window hid.
+  press();
+  const win = h.panel();
+  const wc = win.webContents;
+  await h.invoke(SET, h.dashboard(), { enabled: false });
+  assert.equal(win.visible, false);
+  assert.equal(hiddenNotices(wc), 1, "told as the window hid, before the document loaded");
+  await wc.loaded;
+  wc.emit("did-finish-load");
+  assert.deepEqual(sentChannels(wc), [HIDDEN, "desktop-agent:shortcut"], "the load delivers the press, and no hide again");
+  await report(h, wc, { live: false, listening: true });
+  assert.equal(hiddenNotices(wc), 2, "listening behind the hidden window, it is told again");
+  await report(h, wc, { live: false, listening: false });
+  assert.equal(hiddenNotices(wc), 2, "a document that does not listen is told nothing");
+});
+
+test("a replaced window's hide tells the new panel nothing", BOUNDED, async () => {
+  const { h, win: old } = await listeningPanel();
+  old.webContents.emit("render-process-gone", {}, { reason: "crashed" });
+  h.globalShortcut.registered.get(SUGGESTED_HOTKEY)();
+  const fresh = h.panel();
+  assert.notEqual(fresh, old);
+  old.emit("hide");
+  assert.equal(hiddenNotices(fresh.webContents), 0);
+  assert.equal(hiddenNotices(old.webContents), 0);
 });
