@@ -1446,6 +1446,31 @@ def build_session_replay(
     return replay.translate(_MULTIBYTE_TABLE)
 
 
+def background_compaction_text(rows: list[dict]) -> str:
+    """*rows* as replay text, credential-redacted, for a background compaction.
+
+    Lives here, beside the replay it mirrors, so the output seam stays in this
+    registered sink (``dashboard/background_compaction_rows.py`` reads the rows).
+    """
+    text = "\n\n".join(f"{m['role'].title()}: {m.get('content', '')}" for m in rows)
+    with redaction_seams.output_seam(redaction_seams.ACP_PROMPT):
+        text, _ = redact_credentials(text)
+    return text.translate(_MULTIBYTE_TABLE)
+
+
+def seed_prompt_text(text: str) -> str:
+    """*text* for a seeded session start (a summary, a ledger snapshot), redacted.
+
+    A model-written summary or an agent-written ledger may repeat a credential or a
+    signed URL, so it gets the same URL and credential passes as the tool pointers
+    before a prompt carries it.
+    """
+    text, _ = redact_exfiltration_urls(text)
+    with redaction_seams.output_seam(redaction_seams.ACP_PROMPT):
+        text, _ = redact_credentials(text)
+    return text
+
+
 def build_tool_pointers(conversation_log: "ConversationLog | None", session_key: str) -> str:
     """The tool-result pointer list a context-cap trim's seed carries, redacted, or ``""``.
 
