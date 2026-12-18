@@ -50,14 +50,13 @@ contract.
 
 ### `cli_commands.py` and its owners
 
-`main()` takes the handlers of `cron`, `spawn`, `learn`, `artifact`, `memory`, `app`,
-`eval`, `security`, `policy`, `tailnet`, `telemetry`, `secrets`, `pod`, `agent`,
-`workspace` and `usage`, and the `mcp-<app>` server of a built-in app, from
-`kiro_crew/cli_commands.py`, through a function-local import (see
-[Import Weight Contract](#import-weight-contract)). That module keeps the `tailnet`,
-`telemetry`, `secrets` and `pod` handlers and the config-shape guards `tailnet` runs
-first. Each of the others lives in a `cli_commands_<command>.py` module beside it, and
-new work for one of those commands goes to its module:
+The handlers of `cron`, `spawn`, `learn`, `artifact`, `memory`, `app`, `eval`,
+`security`, `policy`, `tailnet`, `telemetry`, `secrets`, `pod`, `agent`, `workspace` and
+`usage`, and the `mcp-<app>` server of a built-in app, each live in a
+`cli_commands_<command>.py` module beside `kiro_crew/cli_commands.py`. `main()` imports
+each one from its module through a function-local import (see
+[Import Weight Contract](#import-weight-contract)), so a command loads its own module
+and not the others. New work for a command goes to its module:
 
 | Module | Owns |
 |---|---|
@@ -70,12 +69,16 @@ new work for one of those commands goes to its module:
 | `cli_commands_security.py` | `security` and `policy` |
 | `cli_commands_eval.py` | `eval` |
 | `cli_commands_learn.py` | `learn` |
-| `cli_commands_secrets.py` | `secrets authorize`: the owner-signed binding of a Custom secret to one https origin, which `_handle_secrets` hands to it |
+| `cli_commands_secrets.py` | `secrets`: `import`, which moves the data-home `.env` secrets into the vault, and `authorize`, the owner-signed binding of a Custom secret to one https origin |
 | `cli_commands_usage.py` | `usage`: the terminal spend report (see [Usage Command](#usage-command)) |
+| `cli_commands_tailnet.py` | `tailnet`, and the config-shape guards it runs before anything loads the config |
+| `cli_commands_telemetry.py` | `telemetry`: local metric recording and the anonymous beacon |
+| `cli_commands_pod.py` | `pod`, which hands each verb to `pod/cli.py` |
 
 `kiro_crew.cli_commands` is a mirror facade (`kiro_crew._facade_mirror`) over the
-owners its `_OWNERS` lists, lowest layer first in the order of the table. It keeps its whole import
-block, so every name it held before the split still resolves as
+owners its `_OWNERS` lists, lowest layer first in the order of the table. It holds no
+handler and keeps its whole import block, so every name it held before the split still
+resolves as
 `kiro_crew.cli_commands.<name>` and is the same object, and a patch through it reaches
 every owner that binds the name. An owner never imports the facade, and imports
 another owner only from a row above its own: `agent` takes the locked write from
@@ -84,7 +87,7 @@ handlers log as `kiro_crew.cli_commands`, `_CliConflict` keeps that module name,
 the facade declares no exclusion. `test/test_cli_commands_split_facade.py` pins the
 contract and freezes the facade's import block, so a new import goes in the owner that
 reads it. A new command's handler goes in a new `cli_commands_<command>.py` owner, added
-to the facade's `_OWNERS`, to `OWNERS` in that test and to `_BANNED_AFTER_CLI_IMPORT` in
+to the facade's `_OWNERS` and to `_BANNED_AFTER_CLI_IMPORT` in
 `test/test_cli_lazy_imports.py`.
 
 `kiro_crew/cli_server.py` holds the server-lifecycle commands `main()` dispatches to. It

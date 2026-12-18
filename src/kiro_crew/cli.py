@@ -1094,8 +1094,8 @@ def main() -> None:
         finally:  # doctor ends in sys.exit(1) when it found an issue
             print_doctor_held_back_line()
     elif args.command == "ledger-sweep":
-        # Lazy on purpose, through ``importlib`` like ``secrets`` above: the
-        # store modules behind the sweep are not part of the CLI's start-up cost.
+        # Lazy on purpose, through ``importlib``: the store modules behind the
+        # sweep are not part of the CLI's start-up cost.
         importlib.import_module("kiro_crew.ledger_sweep").run_command(
             purge=args.purge,
             older_than_days=args.older_than_days,
@@ -1248,7 +1248,7 @@ def main() -> None:
 
         _security(args)
     elif args.command == "tailnet":
-        from kiro_crew.cli_commands import _tailnet
+        from kiro_crew.cli_commands_tailnet import _tailnet
 
         _tailnet(args)
     elif args.command == "project-settings":
@@ -1260,7 +1260,7 @@ def main() -> None:
 
         _remote_control(args)
     elif args.command == "telemetry":
-        from kiro_crew.cli_commands import _telemetry
+        from kiro_crew.cli_commands_telemetry import _telemetry
 
         _telemetry(args)
     elif args.command == "policy":
@@ -1272,15 +1272,11 @@ def main() -> None:
 
         sys.exit(knowledge_command(args))
     elif args.command == "secrets":
-        # Dispatch through the module-level `importlib` rather than a
-        # function-local `from kiro_crew.cli_commands import …`: the latter trips
-        # the `top-level-imports` lint, while a module-scope import of
-        # `cli_commands` is deliberately avoided (it costs ~556 ms
-        # on every CLI start). `importlib.import_module` keeps the load lazy AND
-        # satisfies the linter.
-        importlib.import_module("kiro_crew.cli_commands")._handle_secrets(args)
+        from kiro_crew.cli_commands_secrets import _handle_secrets
+
+        _handle_secrets(args)
     elif args.command == "pod":
-        from kiro_crew.cli_commands import _pod
+        from kiro_crew.cli_commands_pod import _pod
 
         _pod(args)
     elif args.command == "update":
