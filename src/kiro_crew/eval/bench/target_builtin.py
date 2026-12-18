@@ -24,6 +24,9 @@ from .target import Hit, TargetInfo
 
 EmbedFn = Callable[[str], Any]
 
+#: Each item dated by its own time, one session per item session and time.
+BUILTIN_TARGET_VERSION = "item-times-1"
+
 
 def _stamp(at: float | None) -> str:
     """An item time in the format the ingest's timestamp parser reads."""
@@ -49,6 +52,8 @@ def _instance(unit: ItemUnit, items: Sequence[BenchItem]) -> BenchInstance:
     turns: dict[tuple[str, str], list[BenchTurn]] = {}
     first: dict[str, tuple[str, str]] = {}
     taken = {item.session_id or "s" for item in items}
+    # The next suffix to try per session, so each candidate name is checked once.
+    suffix: dict[str, int] = {}
     for item in items:
         sid = item.session_id or "s"
         stamp = _stamp(item.at)
@@ -56,9 +61,10 @@ def _instance(unit: ItemUnit, items: Sequence[BenchItem]) -> BenchInstance:
         if key not in turns:
             name = sid
             if sid in first:
-                n = 1
+                n = suffix.get(sid, 1)
                 while f"{sid}#{n}" in taken:
                     n += 1
+                suffix[sid] = n + 1
                 name = f"{sid}#{n}"
                 taken.add(name)
             else:
@@ -90,6 +96,9 @@ class ScratchBuiltinTarget:
         self.info = TargetInfo(
             id="builtin",
             name="Crew memory",
+            # Names how items are dated (``_instance``): a run planned under another
+            # version is not resumed, so one report never pools two dating rules.
+            version=BUILTIN_TARGET_VERSION,
             ingest_modes=("items",),
             notes=["Crew's own store and ranking, on a temporary copy per unit"],
         )

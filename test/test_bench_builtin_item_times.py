@@ -141,3 +141,26 @@ def test_an_undated_item_stays_in_its_sessions_first_part() -> None:
         ("s1", _stamp(T0), ["a", "b"]),
         ("s", "", ["c", "d"]),
     ]
+
+
+def test_a_run_planned_before_per_item_dates_is_not_resumed(tmp_path) -> None:
+    from kiro_crew.dashboard.handlers import memory_provider_bench as bench
+
+    current = {"providers": [ScratchBuiltinTarget(tmp_path, embed_fn=EMBED).info.to_dict()]}
+    # A plan written while the target dated a whole session by its first item.
+    planned = {"providers": [{**current["providers"][0], "version": ""}]}
+    assert bench._provider_changed(current, current) == ""
+    assert bench._provider_changed(planned, current) == "builtin"
+
+
+def test_naming_the_parts_of_a_session_is_linear_in_its_times() -> None:
+    from denied_commands_security_helpers import _interpreter_work, _linear_work
+
+    def unit_of(n: int) -> tuple[ItemUnit, tuple[BenchItem, ...]]:
+        # One session, every item a minute after the last: one part per item.
+        items = tuple(BenchItem(f"f{i}", f"fact {i}", "fact", T0 + 60.0 * i) for i in range(n))
+        return ItemUnit("u", items, ()), items
+
+    units = [unit_of(n) for n in (400, 800, 1200)]
+    work = [_interpreter_work(lambda u=u, i=i: _instance(u, i)) for u, i in units]
+    assert _linear_work(work), work

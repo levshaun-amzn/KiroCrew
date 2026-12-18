@@ -8226,7 +8226,9 @@ retrieval ruler's `ingest_instance` and `retrieve_for_query`; a session whose it
 carry different times is written as one session per time, so each row keeps its own
 item's time for the decay (an undated item takes its session's). Baselines `none` and
 `recency` give the floor and the long-context reference; `recency` ranks newest first,
-and of items that share a time the one written last first.
+and of items that share a time the one written last first. `ScratchBuiltinTarget` and
+`recency` each carry a `version` naming these rules, so a resume refuses
+(`provider_changed`) a run planned under other ones.
 
 Suites (`eval/bench/suites/`): LoCoMo and LongMemEval through the existing adapters,
 BEAM (100K and 500K), MemoryAgentBench FactConsolidation and EventQA (Parquet, read
