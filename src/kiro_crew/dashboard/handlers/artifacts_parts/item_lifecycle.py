@@ -175,10 +175,11 @@ async def delete_artifact(
     # The withdrawal below sends to the copy's destination, and each send is checked
     # against the session bound here (`publish_governance.dispatch_denied_reason`).
     bind_egress_session(request)
-    # Capture the pre-delete version so the deleted-variant WS event carries the
-    # last-known version.
+    # Capture the pre-delete record so the deleted-variant WS event carries the
+    # last-known version. The record alone: an artifact whose content the store
+    # refuses to read must still be deletable.
     try:
-        _existing = await _run_off_loop(lambda: get_default_store().get(slug))
+        _existing = await _run_off_loop(lambda: get_default_store().get_meta(slug))
     except ArtifactError:
         # Best-effort version capture only — swallow both the missing-slug and
         # invalid-slug (ArtifactValidationError) siblings so an invalid slug still

@@ -257,6 +257,23 @@ class TestDelete:
         assert resp.status == 404
 
     @pytest.mark.asyncio
+    async def test_an_artifact_whose_file_leads_outside_the_store_still_deletes(
+        self, isolated_store, patch_restricted, tmp_path
+    ) -> None:
+        isolated_store.create(name="x", content="a", slug="x")
+        outside = tmp_path / "outside.txt"
+        outside.write_text("kept", encoding="utf-8")
+        current = isolated_store.root / "x" / "current.html"
+        current.unlink()
+        # A file link needs a real symlink: listed in test/requires-real-symlinks.txt.
+        current.symlink_to(outside)
+
+        resp = await api_artifact_delete(_request(match={"slug": "x"}))
+        assert resp.status == 200
+        assert not (isolated_store.root / "x").exists()
+        assert outside.read_text(encoding="utf-8") == "kept"
+
+    @pytest.mark.asyncio
     async def test_restricted_denied(self, isolated_store, patch_restricted) -> None:
         isolated_store.create(name="x", content="a", slug="x")
         resp = await api_artifact_delete(_request(match={"slug": "x"}, restricted=True))
