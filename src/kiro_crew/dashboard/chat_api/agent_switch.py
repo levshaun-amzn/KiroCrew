@@ -1419,6 +1419,7 @@ async def switch_slot_agent(
                 config=cfg,
                 memory_mode=slot.memory_mode,
                 app=slot._app or "",
+                created_at=slot.created_at_for_new_record,
             )
 
         # The durable selection this switch committed, with the agent object it
@@ -1607,7 +1608,12 @@ async def switch_slot_agent(
                             status=409,
                         )
                     assigned_store = await pin_private_agent_store(
-                        state, pin_key, agent_name, pin_cfg, memory_mode=slot.memory_mode
+                        state,
+                        pin_key,
+                        agent_name,
+                        pin_cfg,
+                        memory_mode=slot.memory_mode,
+                        created_at=slot.created_at_for_new_record,
                     )
                 except Exception as exc:
                     from kiro_crew.dashboard.handlers.memory import _store_unavailable_response

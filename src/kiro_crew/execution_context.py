@@ -1617,8 +1617,13 @@ def bind_session_execution(
     replace_existing: bool = False,
     expected: ExecutionContext | None | object = ...,
     vouch: bool = False,
+    created_at: str = "",
 ) -> None:
     """Publish inside the session's own record, preserving concurrent identity.
+
+    ``created_at`` is the chat's own creation time. It is written only when the
+    record, read under the write's lock, has no ``created_at``, so a new chat keeps
+    one creation time and a record that has one keeps it.
 
     ``vouch=True`` additionally claims own-store authority for the published
     identity, and ONLY a caller whose store was established independently of the
@@ -1717,7 +1722,17 @@ def bind_session_execution(
         "memory_store": execution.store.legacy_name,
         "memory_mode": execution.memory_mode,
     }
-    if not log.update_metadata_if(session_key, fields, lambda meta: _carrier_still(meta, current)):
+
+    def still(meta: Mapping[str, Any]) -> bool:
+        # Decided on the locked record, so a line another writer created since
+        # this call's read keeps its own creation time.
+        if created_at and metadata is not None and not meta.get("created_at"):
+            fields["created_at"] = created_at
+        else:
+            fields.pop("created_at", None)
+        return _carrier_still(meta, current)
+
+    if not log.update_metadata_if(session_key, fields, still):
         raise _unavailable("session changed during admission")
     # Vouch for what was just committed, AFTER the compare-and-set above, so this
     # process never vouches for an identity the durable record does not carry.
