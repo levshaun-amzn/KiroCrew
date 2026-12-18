@@ -13,7 +13,8 @@ it on each call (``seams``).
 Instance fields written: ``_admission_deferring``, ``_admission_last_log``,
 ``_last_tick_ts``, ``_on_timer_running``, ``_timer_task``.
 
-Instance fields read: ``_jobs``, ``_loop``, ``_pending_removals``, ``_running``.
+Instance fields read: ``_breaker_deferred``, ``_dir``, ``_jobs``, ``_load_failed``, ``_loop``,
+``_path``, ``_pending_removals``, ``_running``.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING
 
-from kiro_crew import host_timezone, shutdown_event
+from kiro_crew import cron_inflight, host_timezone, shutdown_event
 from kiro_crew.cron_service.model import CronJob
 from kiro_crew.cron_service.schedule import _TIMER_POLL_SECS, next_wake_secs
 from kiro_crew.cron_service.store import CronStoreBusy
@@ -62,6 +63,9 @@ def _effective_delay(self: CronService) -> float:
         # pressure. Back off to the poll cadence: the episode is
         # re-evaluated (and deferred jobs fire) within one poll of
         # posture recovery.
+        return _TIMER_POLL_SECS
+    if self._breaker_deferred and delay < _TIMER_POLL_SECS:
+        # A cut run withheld from the due scan stays overdue: poll, do not spin.
         return _TIMER_POLL_SECS
     return min(delay, _TIMER_POLL_SECS)
 
@@ -154,6 +158,17 @@ def _tick_scan_locked(self: CronService) -> list[CronJob]:
     # queue append cannot block the event loop either.
     for jid in drained:
         self.audit_one_shot_removal(jid, "cron_deferred_drain")
+    if self._breaker_deferred and not self._load_failed and self._path.exists():
+        # The start's breaker could not settle the store. Run it before this snapshot,
+        # so a run the crash cut is paused or filed before the due scan sees it.
+        self._apply_loop_stall_breaker()
+    if self._breaker_deferred:
+        # Still unsettled: a job an executing run's marker names, with its owner not
+        # known to be alive here, stays out of the due scan.
+        cut = {
+            m.job_id for m in cron_inflight.read_markers(self._dir) if m.owner_alive() is not True
+        }
+        return [j for j in self._jobs if j.id not in cut]
     return list(self._jobs)
 
 

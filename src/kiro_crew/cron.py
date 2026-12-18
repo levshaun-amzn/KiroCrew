@@ -612,6 +612,11 @@ class CronService:
         # _save consults it so a degraded-to-empty job list is never persisted
         # over a store that still holds records — see _save's refusal.
         self._load_failed: bool = False
+        # Set when a loop-stall breaker pass could not read the store, take its
+        # lock or write its verdict, so the jobs it had to pause or file were not
+        # in reach. The first timer tick that reads the store runs it again
+        # (_tick_scan_locked).
+        self._breaker_deferred: bool = False
         # Every job's run claim (its trigger and start stamp, the tracked task,
         # the in-flight marker token, the generation, the monotonic start the
         # reaper measures on and the jitter it allows for), the reaper's and

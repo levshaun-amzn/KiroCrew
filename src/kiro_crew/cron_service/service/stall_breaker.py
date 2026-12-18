@@ -11,6 +11,8 @@ patch of the member on the class or on an instance reaches every caller. A name
 tests patch on :mod:`kiro_crew.cron`, or one that module defines, is read through
 it on each call (``seams``).
 
+Instance fields written: ``_breaker_deferred``.
+
 Instance fields read: ``_dir``, ``_dumps_dir``, ``_history``, ``_jobs``, ``_load_failed``,
 ``_loop``, ``quarantined_store``.
 """
@@ -23,7 +25,8 @@ from typing import TYPE_CHECKING
 from kiro_crew import cron_inflight, stall_attribution
 from kiro_crew.cron_history import CronRunRecord
 from kiro_crew.cron_service.execution import interruption_note
-from kiro_crew.cron_service.store import CronStoreUnreadable
+from kiro_crew.cron_service.store import CronStoreBusy, CronStoreUnreadable
+from kiro_crew.cron_service.store_location import CronStoreMigrationError
 
 if TYPE_CHECKING:
     from kiro_crew.cron import CronService
@@ -68,16 +71,32 @@ def _apply_loop_stall_breaker(self: CronService) -> str | None:
     that retries, so it keeps both the claim and the evidence intact.
     Returns the paused job id, or None.
 
+    A pass that ends on a store it could not read, that could not take the
+    store lock, or that keeps its markers for a retry (a pause the store did
+    not persist, an attribution record or claim not written) sets
+    ``_breaker_deferred``: the jobs it had to pause or file were out of reach,
+    and the timer must not run them once the store reads again. The first tick
+    that reads the store runs the breaker again before its due scan
+    (``_tick_scan_locked``).
+
     Every failure here is swallowed. This is a safety net that runs BEFORE
     the timer arms, so a fault in it must cost at most the net: letting one
     propagate would fail ``start()`` and leave the operator with no scheduler
     at all, which is strictly worse than the crash loop it is trying to stop.
     """
+    # The verdict sets it again when it keeps its markers for a retry.
+    self._breaker_deferred = False
     try:
         return self._loop_stall_breaker_verdict()
+    except (CronStoreBusy, CronStoreMigrationError) as exc:
+        logger.warning("loop-stall breaker deferred: cron store not reachable: %s", exc)
+        self._breaker_deferred = True
+        return None
     except Exception:
         logger.warning("loop-stall breaker skipped after an unexpected failure", exc_info=True)
         return None
+    finally:
+        self._breaker_deferred = self._breaker_deferred or self._load_failed
 
 
 def _loop_stall_breaker_verdict(self: CronService) -> str | None:
@@ -112,6 +131,7 @@ def _loop_stall_breaker_verdict(self: CronService) -> str | None:
         if blamed is not None:
             settled, paused = self._pause_for_loop_stall(attribution)
             if not settled:
+                self._breaker_deferred = True
                 return None
         # Touch markers only behind a written claim AND a readable record. With
         # the claim missing, the next boot would re-derive this verdict from the
@@ -120,6 +140,7 @@ def _loop_stall_breaker_verdict(self: CronService) -> str | None:
         # it even after the operator has resumed the job. With the record
         # missing, the markers are the only copy of what the doctor has to show.
         if not (recorded and cron_inflight.write_claim(self._dir, attribution.dump.name)):
+            self._breaker_deferred = True
             return paused
     # The blamed run is the verdict's own: the verdict pauses its job, or finds
     # it paused or gone. Every other abandoned marker names a run the exit cut
