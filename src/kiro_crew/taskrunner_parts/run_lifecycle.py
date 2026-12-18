@@ -19,6 +19,7 @@ Instance fields read: ``_consolidator``, ``_ctx``, ``_fresh``, ``_sessions``,
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -68,7 +69,8 @@ def _observe_background_completion(task: asyncio.Task[None]) -> None:
 
 
 _MAX_CONCURRENT_TASKS = 3  # max simultaneous task runs
-#: Finished runs other than cron runs that a start keeps; it prunes the older ones.
+#: Finished runs other than cron runs that a start keeps; it prunes the ones whose
+#: ``started_at`` is oldest.
 _FINISHED_RUNS_KEPT = 10
 
 
@@ -440,7 +442,31 @@ async def start_background(
             self._runs.pop(done_id, None)
             self._stall_cancelled_ids.discard(done_id)
             self._run_session_keys.pop(done_id, None)
-        other_done = [done_id for done_id in completed if done_id in self._runs]
+        # Oldest by start: a restart, a resume or a plan's execution stamps a new
+        # ``started_at`` but keeps the run's place in ``_runs``. A run with no stamp (a
+        # plan cancelled before it ran) is no newer than the stamped finished run just
+        # before it, any inserted after it, or its own cancel (``finished_at``), so it
+        # never outlives a newer untouched run; the sort is stable, so equal stamps
+        # keep insertion order.
+        # shortcut: an unstamped run with no ``finished_at`` either (an old
+        # ``runs.json``), inserted after a restarted run with no stamped run after it,
+        # ties with that run, which is then pruned first, as an insertion-order prune
+        # would; lifting that needs an insertion stamp per run.
+        other_ids = [done_id for done_id in completed if done_id in self._runs]
+        stamps = [self._runs[done_id].started_at or 0.0 for done_id in other_ids]
+        lowest = math.inf
+        lowest_after = []
+        for stamp in reversed(stamps):
+            lowest_after.append(lowest)
+            lowest = min(lowest, stamp) if stamp else lowest
+        lowest_after.reverse()
+        started: dict[str, float] = {}
+        earlier = 0.0
+        for done_id, stamp, after in zip(other_ids, stamps, lowest_after):
+            earlier = stamp or earlier
+            cancelled = self._runs[done_id].finished_at or math.inf
+            started[done_id] = stamp or min(earlier, after, cancelled)
+        other_done = sorted(started, key=started.__getitem__)
         for done_id in other_done[:-_FINISHED_RUNS_KEPT]:
             self._runs.pop(done_id, None)
             self._stall_cancelled_ids.discard(done_id)
