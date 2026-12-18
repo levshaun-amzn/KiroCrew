@@ -105,7 +105,15 @@ def _bot(server: str, name: object, raw: object) -> BotSpec | None:
     return BotSpec(name, str(session).strip(), tuple(senders), crew_bot.strip())
 
 
+#: Server names the gateway's own servers take: an entry of the same name would
+#: share their state files (runtime record, cursors, queues) under the one root.
+RESERVED_NAMES = frozenset({"bot-messaging"})
+
+
 def parse_server(name: str, raw: dict[str, Any]) -> ServerSpec | None:
+    if name in RESERVED_NAMES:
+        _bad(name, "the name is Kiro bot messaging's own; give this server another")
+        return None
     if not valid_name(name):
         _bad(name, "the server name must be a plain name")
         return None
