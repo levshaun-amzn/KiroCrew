@@ -1326,6 +1326,35 @@ def _reset_subagent_not_due_memo():
 
 
 @per_test_guard
+def _reset_decision_burst_windows():
+    """Start each test with no one-second decision burst window carried over.
+
+    ``decision_calls._burst_windows`` holds the current second and its call count
+    per provider kind, so a test that decides within the same second as the last
+    one would otherwise start from that test's count.
+    """
+
+    def clear():
+        module = sys.modules.get("kiro_crew.metrics.decision_calls")
+        if module is not None:
+            module.reset_burst_windows()
+
+    clear()
+    # No test starts the real recorder-build thread: it reads the home and the
+    # telemetry settings when it runs, which can be after this test's isolation is
+    # gone. A test that exercises the build replaces the seam with its own double.
+    from kiro_crew.metrics import decision_calls
+
+    original = decision_calls._spawn_recorder_build
+    decision_calls._spawn_recorder_build = lambda target: None
+    try:
+        yield
+    finally:
+        decision_calls._spawn_recorder_build = original
+        clear()
+
+
+@per_test_guard
 def _reset_ws_close_log_budget():
     """Start each test with the minute budget of ``/api/ws`` open and close lines unspent."""
 

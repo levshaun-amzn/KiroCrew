@@ -509,6 +509,7 @@ every attribute value on it comes from a closed set. Histograms,
 | Voice | `voice.stt.started`, `voice.stt.ended`, `voice.stt.errors`, `voice.unavailable`, `voice.tts.replies` |
 | Recommendations | `tips.feedback`, `tips.context_pick`, `feature_video.status`, `milestone.panel_opened`, `milestone.starter_clicked`, `milestone.reached`, `milestone.skipped`, `milestone.mark_all_done`, `milestone.notice_shown`, `milestone.features_completed` |
 | Chat runtime sharing | `chat_runtime_share.toggled`, `chat_runtime_share.placed`, `chat_runtime_share.processes`, `chat_runtime_share.tenants`, `chat_runtime_share.rss_sampled`, `chat_runtime_share.reclaimed`, `chat_runtime_share.process_died`, `chat_runtime_share.turn_started`, `chat_runtime_share.turn_ended`, `chat_runtime_share.kas_queued`, `kas.engine_install` |
+| Decision calls | `decisions.calls`, `decisions.burst` |
 
 `feature.used` counts days of use, not uses: at most one point per home, per
 feature, per local day, with `feature` (one of the counted features, `install`
@@ -624,6 +625,30 @@ computed on the machine from a 14-day local record and only the label is sent;
 the record itself stays in the owner-only milestones state file. The rules are
 in [`../system-specs/modules/metrics.md`](../system-specs/modules/metrics.md),
 "Recommendation attribution".
+
+The decision calls group (`src/kiro_crew/metrics/decision_calls.py`) gives a
+hosted decision provider what it needs to size per-user capacity: the sustained
+call rate, the peak one-second rate, and how calls end. `decisions.calls` counts
+every decision call the gate attempted, the same calls the local decision log
+records. `decisions.burst` counts the seconds in which at least N calls started.
+Each point marks one threshold crossed: some one-second window reached N
+attempts. Take the increase of each `at_least` series over an interval (for a
+cumulative counter, the difference between two samples; for a delta counter, the
+sample itself). That increase counts thresholds crossed during the interval; the
+window that crossed one can include attempts that started just before the
+interval began, because a window does not split at a collection. So the highest
+`at_least` with a non-zero increase is the peak one-second attempt rate reached
+around that interval, not a bound on starts inside it alone. Only attempts made
+while telemetry is on count toward a window. Call latency is the histogram
+`kirocrew.decisions.latency`, which is not in the preset.
+
+| Metric | Attributes |
+|---|---|
+| `kirocrew.decisions.calls` | `point` (a decision point this build ships, or `other`), `lane` (`endpoint` / `llm` / `other`), `provider_kind` (`hosted` / `local` / `session_llm` / `edition` / `other`), `outcome` (`ok` / `timeout` / `provider` / `refused` / `scrubbed` / `invalid` / `other`) |
+| `kirocrew.decisions.burst` | `provider_kind`, `at_least` (`ge_1` / `ge_2` / `ge_5` / `ge_10` / `ge_20` / `ge_50`) |
+
+Neither carries a session, a model id, an endpoint address, a provider's refusal
+reason or any decision text.
 
 ### Metric schema contract
 
