@@ -349,6 +349,24 @@ test("a gateway signed in on its sign-in screen is started again", async () => {
   assert.ok(!built.errors.some((l) => l.includes("gateway child exited")), built.errors.join("\n"));
 });
 
+// The sign-in screen runs no coordinator, so last night's bell entry goes to the
+// gateway started after the sign-in.
+test("a gateway started after the sign-in screen carries the overnight notice that screen took", async () => {
+  const built = windowsHarness(await freePort());
+  built.store.data.overnightUpdateNotice = "2.0.0";
+  await bootOwnGateway(built);
+  assert.strictEqual(built.spawnCalls[0][2].env.KIROCREW_OVERNIGHT_NOT_INSTALLED, "2.0.0");
+  const before = built.spawnCalls.length;
+
+  built.spawnCalls[0].child.emit("exit", 79, null);
+  await settle(built.timers);
+  built.mainWindow.destroyed = true;
+
+  assert.strictEqual(built.spawnCalls.length - before, 1, `the gateway was started again:\n${built.logs.join("\n")}`);
+  assert.strictEqual(built.spawnCalls[before][2].env.KIROCREW_OVERNIGHT_NOT_INSTALLED, "2.0.0");
+  assert.strictEqual(built.store.data.overnightUpdateNotice, "", "a later spawn carries nothing");
+});
+
 test("any other gateway exit is not started again on its own", async () => {
   const built = windowsHarness(await freePort());
   await bootOwnGateway(built);
