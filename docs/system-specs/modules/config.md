@@ -4211,7 +4211,7 @@ class SessionConfig:
 
 @dataclass
 class TaskRunnerConfig:
-    enabled: bool = True           # Task Runner's switch (Settings > Display > Sidebar): false hides its rail row and refuses every new start; only a literal false is off; read at each start (taskrunner.md, app-kit-platform.md "Folding a built-in into core")
+    enabled: bool = False          # Task Runner's switch (Settings > Display > Sidebar): false hides its rail row and refuses every new start; only a literal true is on; off on a new install; a home an earlier build loaded (its connections_ui marker exists on the first load that finds no taskrunner_default_migrated.json) is served the state that install had, and the gateway's start stores the answer once when config.json holds no bool here (taskrunner_switch.settle_task_runner_default); read at each start (taskrunner.md, app-kit-platform.md "Folding a built-in into core")
     max_parallel_steps: int = 0    # 0 = auto; a positive value only lowers the host-safe cap
     workspace_dir: str = ""       # empty = per-run workspace; otherwise the validated absolute target directory
     test_command: list[str] = []  # argv run after each step, no shell; malformed = []; restart=True (taskrunner.md "Test verification")

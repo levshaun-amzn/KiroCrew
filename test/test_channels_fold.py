@@ -181,10 +181,10 @@ def test_a_default_on_switch_still_carries_only_an_opt_out() -> None:
     # The default-off row must not turn the other folded switches into opt-ins.
     from kiro_crew.apps.builtin_fold import carry_folded_switch
 
-    carry_folded_switch("projects", True)
-    assert "taskrunner" not in _config()
-    carry_folded_switch("projects", False)
-    assert _config()["taskrunner"] == {"enabled": False}
+    carry_folded_switch("command-bar", True)
+    assert "command_bar_enabled" not in _config().get("dashboard", {})
+    carry_folded_switch("command-bar", False)
+    assert _config()["dashboard"]["command_bar_enabled"] is False
 
 
 @pytest.mark.parametrize("on", [True, False])

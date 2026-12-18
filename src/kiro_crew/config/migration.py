@@ -21,6 +21,7 @@ from dataclasses import MISSING, asdict
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from kiro_crew.bounded_read import bounded_read
 from kiro_crew.config import windows_exec_adoption
 from kiro_crew.config.sections import DEFAULT_KIRO_TEMPLATE, KiroCrewAgentConfig, WorkspaceConfig
 from kiro_crew.config.superseded_defaults import (
@@ -97,8 +98,28 @@ MIGRATE_STAR_DEFAULT_TEMPLATE = "star_default_template"
 #: (``false``, list-only) would drop that check on upgrade. A stored value, either
 #: way, is the owner's choice and is never touched; a config with sharing off, and a
 #: config with no ``slack.shared_access`` at all, are left as they are and read the
-#: default. Decided on the base document, re-decided inside the write lock.
+#: default. Decided on the base document the load read, re-decided inside the write lock.
 MIGRATE_SHARED_ACCESS_VERIFY = "shared_access_verify"
+
+#: Whether an earlier build used this home decides Task Runner's state on upgrade:
+#: those builds shipped it on, and the default (now off) would hide it. The answer is
+#: read from the ``connections_ui`` marker, which every clean load of a 0.7+ build
+#: writes (:func:`taskrunner_upgrade_decision`): no marker is a new home, and the load
+#: that writes it on a new home records ``"taskrunner_upgraded": false`` in it, so a
+#: marker without that field is an earlier build's. No load writes anything more for
+#: it. A snapshot restore writes this sidecar, ``{"upgraded": true}``, when the
+#: ``config.json`` it installs holds no bool for the key, because a restored file is
+#: an earlier install's even in a home whose marker says new. A load serves the kept
+#: state in memory; the gateway's start writes the answer into ``config.json``
+#: (``taskrunner_switch.settle_task_runner_default``) off the boot path, so a deleted
+#: marker cannot reopen it. The kept state is ``true`` when the file holds the key with
+#: another value (those builds read anything but a literal ``false`` as on); with no
+#: key, the retired ``projects`` app record's state while the install still holds it;
+#: otherwise ``true``. A stored ``true`` or ``false`` is never touched.
+#:
+#: shortcut: a home no 0.7+ build ever loaded cleanly reads as new; drop this once no
+#: build before this change is in use.
+TASKRUNNER_DEFAULT_MARKER = "taskrunner_default_migrated.json"
 
 #: The newest release line whose writes are rewritten (the legacy ``skills.lazy_load``
 #: and ``connections_ui`` values). ``CONNECTIONS_UI_MIGRATION_MARKER``
@@ -256,6 +277,110 @@ def base_shared_access_verify_due(path: Path) -> bool:
     except (OSError, ValueError):
         return False
     return isinstance(raw, dict) and shared_access_verify_due(raw) is not None
+
+
+def taskrunner_keep_on_due(data: dict) -> bool:
+    """Whether *data* needs ``taskrunner.enabled`` written (see TASKRUNNER_DEFAULT_MARKER).
+
+    ``True`` unless *data* stores a real bool for the key. Pure over the document, so
+    the load's decision and the write inside the lock apply one rule.
+    """
+    section = data.get("taskrunner")
+    return not (isinstance(section, dict) and isinstance(section.get("enabled"), bool))
+
+
+def taskrunner_upgrade_state(data: dict) -> bool:
+    """The state an install an earlier build used had (see TASKRUNNER_DEFAULT_MARKER)."""
+    section = data.get("taskrunner")
+    if isinstance(section, dict) and "enabled" in section:
+        return True
+    return taskrunner_kept_state()
+
+
+#: Each marker holds one small object; a larger file is not one a build wrote.
+_TASKRUNNER_MARKER_MAX_BYTES = 4096
+
+#: The field the ``connections_ui`` marker carries on a home this build created.
+TASKRUNNER_UPGRADED_FIELD = "taskrunner_upgraded"
+
+
+def _small_json_object(marker: Path) -> dict | None:
+    """*marker*'s object, or ``None`` when it is missing, not a regular file or unreadable.
+
+    Only a regular file is opened (a FIFO or device there would block the read), and
+    only its first bytes are read.
+    """
+    try:
+        if not marker.is_file():
+            return None
+        with marker.open("rb") as fh:
+            raw = bounded_read(fh, _TASKRUNNER_MARKER_MAX_BYTES + 1)
+        if len(raw) > _TASKRUNNER_MARKER_MAX_BYTES:
+            return None
+        data = json.loads(raw.decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def taskrunner_upgrade_decision(config_dir: Path) -> bool:
+    """Whether an earlier build used the home in *config_dir* (see TASKRUNNER_DEFAULT_MARKER).
+
+    A restore's sidecar answers first. Then the ``connections_ui`` marker: none is a
+    new home, its own field answers, and a marker without one is an earlier build's.
+    """
+    restored = _small_json_object(config_dir / TASKRUNNER_DEFAULT_MARKER)
+    if restored is not None and isinstance(restored.get("upgraded"), bool):
+        return restored["upgraded"]
+    connections = config_dir / CONNECTIONS_UI_MIGRATION_MARKER
+    if not connections.exists():
+        return False
+    marker = _small_json_object(connections)
+    value = marker.get(TASKRUNNER_UPGRADED_FIELD) if marker is not None else None
+    return value if isinstance(value, bool) else True
+
+
+def mark_restored_config(config_dir: Path) -> None:
+    """After a restore installed ``config.json``: keep an earlier install's Task Runner state.
+
+    Writes the sidecar only when that file holds no bool for the key; one that holds
+    one needs nothing. A restore is the owner's own write, so it says the file is an
+    earlier install's even in a home whose marker says new.
+    """
+    from kiro_crew.atomic_write import atomic_write
+
+    try:
+        data = json.loads((config_dir / "config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if isinstance(data, dict) and taskrunner_keep_on_due(data):
+        atomic_write(config_dir / TASKRUNNER_DEFAULT_MARKER, '{"upgraded": true}\n')
+
+
+def taskrunner_settled_state(data: dict, *, upgraded: bool) -> bool | None:
+    """The ``taskrunner.enabled`` value to store in *data*, or ``None`` when it holds one."""
+    if not taskrunner_keep_on_due(data):
+        return None
+    return taskrunner_upgrade_state(data) if upgraded else False
+
+
+def taskrunner_kept_state() -> bool:
+    """The Task Runner state an upgraded install had: its ``projects`` record's, else on.
+
+    Only the built-in's own record counts, as in ``taskrunner_switch``; an app a user
+    installed under that name is not it. A record that cannot be read leaves the
+    shipped default of those builds, on.
+    """
+    # Call-time import: the apps package imports the config loader.
+    from kiro_crew.apps.manager import _read_installed
+
+    try:
+        record = _read_installed("projects", check_consent=False)
+    except (OSError, ValueError):
+        return True
+    if record is None or record.origin != "builtin":
+        return True
+    return bool(record.enabled)
 
 
 def apply_document_migrations(

@@ -1,8 +1,9 @@
 """Task Runner folded into core: the ``projects`` app record is retired at boot.
 
-The record held one thing the feature kept per install, whether it was on. The boot
-cleanup (``cleanup_migrated_builtin``) carries an off record into
-``taskrunner.enabled`` before it retires the record, keeps the record beside the
+The record held one thing the feature kept per install, whether it was on. The
+setting now defaults off while the app shipped on, so the boot cleanup
+(``cleanup_migrated_builtin``) carries an off record into ``taskrunner.enabled``,
+and the upgrade's config load an on one, before the cleanup retires the record, keeps the record beside the
 app's ``data/`` as ``<file>.retired``, and is a no-op on every later start.
 """
 
@@ -31,7 +32,13 @@ from kiro_crew.apps.manager import (
     uninstall_app,
 )
 from kiro_crew.config.loader import KiroCrewConfig, config_path
-from kiro_crew.taskrunner_switch import TASK_RUNNER_OFF_MESSAGE, task_runner_off
+from kiro_crew.config.migration import CONNECTIONS_UI_MIGRATION_MARKER
+from kiro_crew.config.sections import TaskRunnerConfig
+from kiro_crew.taskrunner_switch import (
+    TASK_RUNNER_OFF_MESSAGE,
+    settle_task_runner_default,
+    task_runner_off,
+)
 
 NAME = "projects"
 
@@ -59,6 +66,18 @@ def _seed_record(*, enabled: bool) -> Path:
     return root
 
 
+def _config_path_write(data: dict) -> None:
+    path = config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def _write_old_config() -> None:
+    """A config.json an earlier build loaded (its sidecar marker), with no Task Runner key."""
+    _config_path_write({"meta": {"lastTouchedVersion": "0.17.0"}})
+    (config_path().parent / CONNECTIONS_UI_MIGRATION_MARKER).write_text("{}", encoding="utf-8")
+
+
 def _config() -> dict[str, Any]:
     path = config_path()
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
@@ -78,6 +97,8 @@ def test_a_disabled_record_turns_the_setting_off_and_stays_as_a_backup() -> None
     result = cleanup_migrated_builtin(NAME)
 
     assert result.ok, result.error
+    # Written even though off is the default: with the record gone, a later load
+    # must not read the missing key as an upgrade to keep on.
     assert _config()["taskrunner"] == {"enabled": False}
     assert KiroCrewConfig.load().taskrunner.enabled is False
     assert not (root / INSTALLED_META_FILENAME).exists()
@@ -111,12 +132,16 @@ def test_a_record_held_open_on_windows_is_still_retired(monkeypatch: pytest.Monk
     assert _config()["taskrunner"] == {"enabled": False}
 
 
-def test_an_enabled_record_writes_no_setting() -> None:
+def test_an_enabled_record_stays_on_for_an_upgraded_install() -> None:
+    # The gateway's start stores the on state; the cleanup then retires the record.
     root = _seed_record(enabled=True)
+    _write_old_config()
+    KiroCrewConfig.load()
+    settle_task_runner_default()
 
     assert cleanup_migrated_builtin(NAME).ok
 
-    assert "taskrunner" not in _config()
+    assert _config()["taskrunner"] == {"enabled": True}
     assert KiroCrewConfig.load().taskrunner.enabled is True
     assert (root / (INSTALLED_META_FILENAME + RETIRED_RECORD_SUFFIX)).is_file()
 
@@ -129,6 +154,19 @@ def test_the_owners_protected_disable_is_carried_too() -> None:
     assert cleanup_migrated_builtin(NAME).ok
 
     assert KiroCrewConfig.load().taskrunner.enabled is False
+
+
+def test_an_enabled_record_does_not_turn_on_a_new_install() -> None:
+    # A record in the app tree is writable from the sandbox: on a home this build saw
+    # first it must not turn on what the default leaves off.
+    _seed_record(enabled=True)
+    _config_path_write({"tunnel": {"enabled": False}})
+    KiroCrewConfig.load()
+    settle_task_runner_default()
+
+    assert cleanup_migrated_builtin(NAME).ok
+    assert task_runner_off() == TASK_RUNNER_OFF_MESSAGE
+    assert _config()["taskrunner"] == {"enabled": False}
 
 
 def test_a_second_start_changes_nothing() -> None:
@@ -179,23 +217,22 @@ def test_a_failed_setting_write_keeps_the_record_for_the_next_start(
 @pytest.mark.parametrize("owner_disabled", [False, True])
 def test_an_off_record_the_cleanup_never_retired_refuses_a_start(owner_disabled: bool) -> None:
     # A gateway started without the dashboard never runs the boot cleanup, so the
-    # setting still reads its default and only the record holds the opt-out: an
-    # off record, or an on record under the owner's protected disable.
+    # setting still reads its default and only the record holds the state: an off
+    # record, or an on record under the owner's protected disable.
     _seed_record(enabled=owner_disabled)
     if owner_disabled:
         protected_app_state.set_owner_disabled(NAME, True)
 
-    assert KiroCrewConfig.load().taskrunner.enabled is True
     assert task_runner_off() == TASK_RUNNER_OFF_MESSAGE
 
 
-def test_a_disabled_app_a_user_installed_under_the_old_name_is_not_the_switch() -> None:
-    root = _seed_record(enabled=False)
+def test_an_enabled_app_a_user_installed_under_the_old_name_is_not_the_switch() -> None:
+    root = _seed_record(enabled=True)
     record = json.loads((root / INSTALLED_META_FILENAME).read_text(encoding="utf-8"))
     record.update(origin="local", source="/tmp/my-projects-app", lifecycle="unlocked")
     (root / INSTALLED_META_FILENAME).write_text(json.dumps(record), encoding="utf-8")
 
-    assert task_runner_off() is None
+    assert task_runner_off() == TASK_RUNNER_OFF_MESSAGE
 
 
 def test_a_setting_written_while_the_record_still_stands_wins() -> None:
@@ -217,17 +254,22 @@ def test_only_the_endorsed_document_counts_as_the_setting_being_written(
     _seed_record(enabled=False)
     path = config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"taskrunner": {"enabled": False}}), encoding="utf-8")
+    path.write_text(json.dumps({"taskrunner": {"enabled": True}}), encoding="utf-8")
     monkeypatch.setattr("kiro_crew.config.loader.read_endorsed_config_text", lambda _p: "{}")
-    monkeypatch.setattr(KiroCrewConfig, "load", classmethod(lambda cls: cls()))
+    monkeypatch.setattr(
+        KiroCrewConfig,
+        "load",
+        classmethod(lambda cls: cls(taskrunner=TaskRunnerConfig(enabled=True))),
+    )
 
+    # Not endorsed, so not written: the off record still refuses the start.
     assert task_runner_off() == TASK_RUNNER_OFF_MESSAGE
 
 
-def test_an_on_record_the_cleanup_never_retired_lets_a_start_through() -> None:
+def test_an_on_record_the_cleanup_never_retired_does_not_turn_it_on() -> None:
     _seed_record(enabled=True)
 
-    assert task_runner_off() is None
+    assert task_runner_off() == TASK_RUNNER_OFF_MESSAGE
 
 
 def test_a_retired_off_record_leaves_the_setting_in_charge() -> None:
@@ -246,3 +288,15 @@ def test_removing_the_retired_record_from_migrate_carries_the_switch() -> None:
 
     assert result.ok, result.error
     assert KiroCrewConfig.load().taskrunner.enabled is False
+
+
+def test_a_retired_off_record_stays_off_on_an_upgraded_install() -> None:
+    # The upgraded install's config.json predates the default change and names no key.
+    # The cleanup runs before any load of this build here, so the load cannot read
+    # the record; the carried key is what keeps it off.
+    _seed_record(enabled=False)
+    _write_old_config()
+    assert cleanup_migrated_builtin(NAME).ok
+
+    assert KiroCrewConfig.load().taskrunner.enabled is False
+    assert task_runner_off() == TASK_RUNNER_OFF_MESSAGE

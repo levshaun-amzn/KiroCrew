@@ -12,7 +12,9 @@ state there before the record goes. The record's state is read by the caller
 Every such setting defaults to what the app's ``defaultEnabled`` was: on, unless the
 name is in ``builtins._FOLDED_OFF_BY_DEFAULT``. Only a state that differs from that
 default is written, so a record that matched it needs no key and an upgrade writes
-nothing to ``config.json`` for it. A key already in the file is kept, because only
+nothing to ``config.json`` for it; a name in ``builtins._FOLDED_OFF_ONLY_CARRIED``,
+whose setting defaults off although its app shipped on, has only an off record
+written. A key already in the file is kept, because only
 Settings (or ``kirocrew config set``) writes it and that is the user's own later
 choice.
 """
@@ -24,13 +26,23 @@ def carry_folded_switch(name: str, on: bool) -> None:
     """Write app *name*'s state *on* to the setting that replaced it.
 
     Does nothing for an app that is not in ``_FOLDED_BUILTIN_SWITCHES`` or whose
-    state is the setting's default. Raises when the write fails, so the caller keeps
+    state is the setting's default, or an on state for a name in
+    ``_FOLDED_OFF_ONLY_CARRIED``. Raises when the write fails, so the caller keeps
     the record and the next start tries again rather than dropping the user's choice.
     """
-    from kiro_crew.apps.builtins import _FOLDED_BUILTIN_SWITCHES, _FOLDED_OFF_BY_DEFAULT
+    from kiro_crew.apps.builtins import (
+        _FOLDED_BUILTIN_SWITCHES,
+        _FOLDED_OFF_BY_DEFAULT,
+        _FOLDED_OFF_ONLY_CARRIED,
+    )
 
     path = _FOLDED_BUILTIN_SWITCHES.get(name)
-    if path is None or on is (name not in _FOLDED_OFF_BY_DEFAULT):
+    if path is None:
+        return
+    if name in _FOLDED_OFF_ONLY_CARRIED:
+        if on:
+            return
+    elif on is (name not in _FOLDED_OFF_BY_DEFAULT):
         return
     *parents, key = path.split(".")
     from kiro_crew.config.loader import update_config_locked

@@ -925,7 +925,28 @@ screens it through `_validate_spec_path` (`hooks.validate_file_path`, off the ev
 loop): a traversal, a missing file or a UNC/laundered link answers
 `400 invalid_spec_path`, and a sensitive credential path answers `403 access_denied`.
 
-Starting is refused while Task Runner is turned off (`taskrunner.enabled`,
+Task Runner is off on a new install (`taskrunner.enabled` defaults to `false`, and
+only a literal `true` turns it on). A home an earlier build loaded showed Task
+Runner, so a load reads whether one did from the markers beside `config.json`
+(`config.migration.taskrunner_upgrade_decision`, `TASKRUNNER_DEFAULT_MARKER`): no
+`connections_ui_migrated.json` is a new home; the load that writes that marker records
+`"taskrunner_upgraded"` in it, so a marker without the field is an earlier 0.7+
+build's. A snapshot restore that installs a `config.json` holding no bool for the key
+writes `taskrunner_default_migrated.json` (`{"upgraded": true}`), which answers first:
+a restored file is an earlier install's even in a new home. A load writes nothing
+more for it. While `config.json` holds no bool for the key, a load of an upgraded home
+serves `true` and never opens the old `builtin` `projects` record; a start is still
+refused while that record says off (`task_runner_off`). The gateway's start stores
+the state that install had (`true` when the file holds another value, else the
+record's state while it is still there, else `true`) on an upgraded home, `false` on
+any other (`taskrunner_switch.settle_in_background`, a daemon thread beside the start
+that uses the start's own load decision, `_taskrunner_upgraded`); a load that degraded
+a section leaves no decision and it writes nothing, and a file that already holds a
+bool, or a lock another writer holds, never delays the start.
+So once a gateway has started, the answer lives in the sealed `config.json` and a
+rewritten marker cannot reopen it. An overlay that sets the key still wins, and its
+removal leaves the old state; an overlay `null` for the key is unset, so the base
+value shows through. A stored `true` or `false` is never touched. Starting is refused while Task Runner is turned off (`taskrunner.enabled`,
 Settings > Display > Sidebar): `POST /api/taskrunner` answers 409 `app_disabled`
 ("Task Runner is turned off. Turn it on in Settings > Display > Sidebar to start
 tasks.") before any inline spec is written. The code is still `app_disabled`, the
@@ -937,7 +958,10 @@ retired, and while neither `config.json` nor `config.local.json` holds
 the check reads it as well (the `builtin`-origin record only, never an app a user
 installed under the same name), so an off record (the owner's protected
 disable included) refuses the start on a gateway started without the dashboard,
-which never runs the cleanup, and after a cleanup whose write failed. `POST /api/taskrunner/plan`, `/from-chat`, `/refine`,
+which never runs the cleanup, and after a cleanup whose write failed. An on record
+never turns it on, and the cleanup carries only an off record, since the record sits
+in a tree in-sandbox code can write; the upgrade load above wrote an on record's
+state already. `POST /api/taskrunner/plan`, `/from-chat`, `/refine`,
 `/{task_id}/execute` and `/{task_id}/retry` answer the same before a plan is
 made, a refine session started or a run admitted (`_task_runner_disabled`).
 The `task_run` MCP tool relays the start refusal, and

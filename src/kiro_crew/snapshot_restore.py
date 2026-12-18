@@ -31,6 +31,7 @@ from typing import Callable, cast
 from kiro_crew import pinned_fs, platform_compat
 from kiro_crew.atomic_write import replace_with_retry
 from kiro_crew.config import loosening_provenance
+from kiro_crew.config import migration as _migration
 from kiro_crew.member_memory_backup import StoresInUse
 from kiro_crew.memory_stores import (
     MEMBER_BACKUPS_DIR_NAME,
@@ -1285,6 +1286,9 @@ def _do_replace_mutations(
                 mc, backup, snap, comp, allow_unpinned=allow_unpinned, installed=installed
             )
             print(f"  ✅ {comp}")
+    if "config.json" in installed:
+        # A restored file is an earlier install's: keep its Task Runner state.
+        _migration.mark_restored_config(mc)
 
     if _want(components, "memory"):
         # After the copy, not before: the loop above is what installs the index when the

@@ -50,7 +50,13 @@ _FOLDED_BUILTIN_SWITCHES: dict[str, str] = {
 # The folded switches that default OFF, as their app did (``defaultEnabled: false``).
 # The carry writes a record's state only where it differs from the setting's default,
 # so for these it writes an opt-in and for every other switch an opt-out.
-_FOLDED_OFF_BY_DEFAULT: frozenset[str] = frozenset({"channels"})
+_FOLDED_OFF_BY_DEFAULT: frozenset[str] = frozenset({"channels", "projects"})
+
+# The folded switches that default off although their app shipped on (``projects``).
+# Only an off record is carried: the config load already wrote an upgraded install's
+# on state (``taskrunner_switch.settle_task_runner_default``), and the record sits in a
+# tree in-sandbox code can write, so an on record must not turn the switch on.
+_FOLDED_OFF_ONLY_CARRIED: frozenset[str] = frozenset({"projects"})
 
 # The folded built-ins that reached existing installs as a default-on PROMOTION
 # (``manager_builtins._DEFAULT_ON_BACKFILL`` before they folded). A record of one

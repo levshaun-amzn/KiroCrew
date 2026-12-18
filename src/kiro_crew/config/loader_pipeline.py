@@ -618,6 +618,14 @@ def read_config_document() -> ConfigDocument:
             logger.warning("Failed to load config.local.json: %s", e)
             _mark_file_degraded(local_path)
 
+    # A ``taskrunner.enabled: null`` in the overlay is unset, so the base value shows
+    # through: earlier builds read it as on, and the default is now off.
+    overlay_runner = local_data.get("taskrunner")
+    if isinstance(overlay_runner, dict) and overlay_runner.get("enabled", False) is None:
+        local_data = {
+            **local_data,
+            "taskrunner": {k: v for k, v in overlay_runner.items() if k != "enabled"},
+        }
     if local_data:
         # Remember the base copy of what the overlay is about to shadow —
         # the last moment both documents exist. See _shadowed_base_sections.
@@ -1600,6 +1608,25 @@ def persist_write_back(cfg: KiroCrewConfig, doc: ConfigDocument) -> None:
             cfg.slack.shared_access.verify_with_slack = True
             pending.add(_migration.MIGRATE_SHARED_ACCESS_VERIFY)
 
+        # Whether an earlier build used this home (see TASKRUNNER_DEFAULT_MARKER), and
+        # the kept Task Runner state served in memory until the gateway's start stores
+        # it. Read from the markers already beside the file; the only write is the
+        # field the connections marker below carries on a new home. Kept on the base
+        # document this load already read (the merged view less the overlay, with the
+        # base copy of what it shadows), and only when the merged view holds no bool,
+        # so a value the overlay supplies still wins. The load serves "on" and never
+        # opens the old ``projects`` record: the gateway's start settle reads it off
+        # the boot path, and ``task_runner_off`` already refuses a start it says is off.
+        taskrunner_upgraded = _migration.taskrunner_upgrade_decision(config_dir())
+        if taskrunner_upgraded and _migration.taskrunner_keep_on_due(data):
+            base_doc = {k: v for k, v in data.items() if k not in doc.overlay_keys}
+            base_doc.update(doc.base_shadow)
+            if _migration.taskrunner_keep_on_due(base_doc):
+                cfg.taskrunner.enabled = True
+        # Undecided on a load that rejected the base or degraded a section.
+        if path.is_file() and not cfg._degraded_sections:
+            cfg._taskrunner_upgraded = taskrunner_upgraded
+
         # One-shot launch migration for ``connections_ui`` (see the marker
         # constant's docstring). Decided on the BASE document, not the
         # merged view: the overlay is user-owned prose we never rewrite,
@@ -1739,6 +1766,8 @@ def persist_write_back(cfg: KiroCrewConfig, doc: ConfigDocument) -> None:
                     {
                         "migrated_at": datetime.now(timezone.utc).isoformat(),
                         "stripped_stale_false": MIGRATE_CONNECTIONS_UI in pending,
+                        # Read back by the next load (TASKRUNNER_DEFAULT_MARKER).
+                        _migration.TASKRUNNER_UPGRADED_FIELD: bool(taskrunner_upgraded),
                     },
                     indent=2,
                 )

@@ -63,6 +63,8 @@ vi.mock('../api/client', () => ({
     chatSlotModel: vi.fn().mockResolvedValue({}),
     chatMode: vi.fn().mockResolvedValue({}),
     listInstances: vi.fn().mockResolvedValue({ instances: [], warm_set_cap: 5 }),
+    // Task Runner's rail row shows only once the config says it is on.
+    kirocrewConfig: vi.fn().mockResolvedValue({ taskrunner: { enabled: true } }),
   },
   isAuthBannerShown: vi.fn(() => false),
   ApiError: class ApiError extends Error {

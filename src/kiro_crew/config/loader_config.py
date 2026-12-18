@@ -629,6 +629,11 @@ class KiroCrewConfig:
     #: answer this for one load: its whole-config marker lasts the process.
     _overlay_unreadable: bool = field(default=False, repr=False, compare=False)
 
+    #: Whether an earlier build used this home, as this load decided or read it
+    #: (``config.migration.TASKRUNNER_DEFAULT_MARKER``); ``None`` when it could not
+    #: decide. Describes this read; never serialized.
+    _taskrunner_upgraded: bool | None = field(default=None, repr=False, compare=False)
+
     @property
     def degraded_sections(self) -> frozenset[str]:
         """Sections this load discarded (see ``_degraded_sections``)."""
