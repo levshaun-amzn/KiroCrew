@@ -1211,6 +1211,17 @@ async def _decide_permission_request(turn: _ChatTurn, event) -> Literal[_Flow.CO
             return _Flow.CONTINUE
         turn._pre_tool_hooks_fired = True
         await _lesson_triggers_advise(turn, event)
+        # A ``json_schema`` turn hands its result in through the tool the gateway gave
+        # that turn alone, which no owner is asked about (``crew_api_structured_output``).
+        from kiro_crew.dashboard.crew_api_structured_output import approve_result_call
+
+        _result_call = await approve_result_call(
+            turn, event, bool(_held) or bool(_web_ask), _deny_waiver_kwargs(turn)
+        )
+        if _result_call:
+            if _result_call == "approved":
+                _wt_note_approved(turn, event)
+            return _Flow.CONTINUE
         # An installed App's turn that holds ``turns.unattended`` runs a listed call.
         from kiro_crew.dashboard.crew_api_unattended import approve_listed_call
 

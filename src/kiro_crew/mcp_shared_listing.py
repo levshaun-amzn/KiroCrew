@@ -213,6 +213,16 @@ def within_policy(
     included = policy.include_for(server_name)
     if included is not None:
         tools = [t for t in tools if t.get("name") in included]
+    if policy.result_tool is None:
+        return tools
+    from kiro_crew.session_directive import CORE_MCP_SERVER
+
+    if server_name == CORE_MCP_SERVER:
+        # The gateway gives this one session the tool its turn's answer is handed in
+        # (``mcp_tools.catalog.result``), whatever the agent's spec narrows: it reaches
+        # nothing but that turn.
+        name = policy.result_tool["name"]
+        tools = [*(t for t in tools if t.get("name") != name), dict(policy.result_tool)]
     return tools
 
 

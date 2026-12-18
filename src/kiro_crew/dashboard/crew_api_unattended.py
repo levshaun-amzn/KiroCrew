@@ -159,6 +159,13 @@ async def gate_fails_closed(turn: Any) -> bool:
     """
     closed = bool(getattr(turn, "_directive_self_wake", False))
     if not closed:
+        # A ``json_schema`` turn approves its own result call with nobody asked
+        # (``crew_api_structured_output.approve_result_call``), so its gate must not
+        # pass a check it could not run.
+        from kiro_crew.dashboard.crew_api_structured_output import turn_of
+
+        closed = turn_of(turn.slot) is not None
+    if not closed:
         from kiro_crew.dashboard.crew_api_app_turn import grant_of
 
         grant_id = grant_of(turn.slot)
