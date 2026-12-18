@@ -21864,6 +21864,7 @@
       "none": "Aucune",
       "connected": "Connecté · dernière livraison {{ms}} ms",
       "disconnected": "Non connecté",
+      "connected_idle": "Connecté · rien de livré pour l’instant",
       "details": "Détails du canal",
       "new_name": "Nom",
       "new_name_placeholder": "ex. review",
