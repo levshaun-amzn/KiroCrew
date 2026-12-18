@@ -33,6 +33,9 @@ from kiro_crew.context import (
     _scrub_turn_lesson,
     _ShownLessons,
 )
+from kiro_crew.context_assembly import store_admission
+from kiro_crew.dashboard.chat_utils_injected_rows import _COMPACTION_CONTINUE_MSG
+from kiro_crew.eval.bench import lesson_budget
 from kiro_crew.hooks import HookResult
 from kiro_crew.learn import LessonStore
 from kiro_crew.memory import MemoryStore
@@ -712,6 +715,78 @@ class TestCompactionReinjection:
 
         assert reinjected_lessons(rendered) == ""
         assert "flywheel telemetry canary" in rendered
+
+    def test_a_turn_the_person_did_not_write_ranks_by_their_last_request(
+        self, tmp_path: Path, home
+    ) -> None:
+        """A runner continuation re-sends the finding the person's request named, after a resume too."""
+        lessons = lesson_budget.synthetic_lessons(200, 0)
+        bench_store = VectorMemoryStore(db_path=tmp_path / "bench.db")
+        with lesson_budget._reads_in_process():
+            try:
+                bench_store.init()
+                lesson_budget._write(bench_store, lessons)
+
+                def carried(lesson, query: str) -> bool:
+                    block = lesson_budget._startup_block(bench_store, query)
+                    return lesson_budget._present(lesson, block)
+
+                # One the person's request ranks in, and neither no text nor the
+                # continuation's own words do.
+                finding = next(
+                    les
+                    for les in lessons
+                    if not les.standing
+                    and carried(les, les.question)
+                    and not carried(les, "")
+                    and not carried(les, _COMPACTION_CONTINUE_MSG)
+                )
+                context = make_builder(bench_store, tmp_path)
+
+                def after_compaction(
+                    key: str, skill_trigger_text: str | None, *, resumed: bool = False
+                ) -> str:
+                    rendered, _ = context.build_message(
+                        _COMPACTION_CONTINUE_MSG,
+                        resumed,
+                        key,
+                        resumed=resumed,
+                        needs_reinjection=True,
+                        skill_trigger_text=skill_trigger_text,
+                    )
+                    return reinjected_lessons(rendered)
+
+                for key in ("asked", "restarted"):
+                    context.build_message(finding.question, True, key)
+                continued = after_compaction("asked", "")
+                after_resume = after_compaction("asked", "", resumed=True)
+                # A new conversation on the key, opened by a turn the person did not write.
+                context.build_message(
+                    _COMPACTION_CONTINUE_MSG, True, "restarted", skill_trigger_text=""
+                )
+                after_restart = after_compaction("restarted", "")
+                unasked = after_compaction("new", "")
+                typed = after_compaction("asked", None)
+            finally:
+                bench_store.close()
+
+        assert lesson_budget._present(finding, continued)
+        assert lesson_budget._present(finding, after_resume)
+        assert not lesson_budget._present(finding, after_restart)
+        assert not lesson_budget._present(finding, unasked)
+        assert not lesson_budget._present(finding, typed)
+
+    def test_the_record_keeps_the_head_of_a_long_request(self, builder) -> None:
+        """The turn the person wrote ranks by all of it; later turns by its first part."""
+        request = "flywheel telemetry canary " * 1_000
+
+        ranked = store_admission.lesson_query(
+            builder, "long", request, person_wrote=True, fresh=True
+        )
+        kept = store_admission.lesson_query(builder, "long", "", person_wrote=False, fresh=False)
+
+        assert ranked == request
+        assert kept == request[: store_admission._LESSON_QUERY_KEPT_CHARS]
 
 
 def make_builder(store: VectorMemoryStore, tmp_path: Path) -> ContextBuilder:

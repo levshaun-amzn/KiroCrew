@@ -33,6 +33,7 @@ from kiro_crew.context_assembly import markers as _markers
 from kiro_crew.context_assembly import mcp_servers as _mcp_servers
 from kiro_crew.context_assembly import member as _member
 from kiro_crew.context_assembly import sections as _sections
+from kiro_crew.context_assembly import store_admission as _store_admission
 from kiro_crew.context_assembly import tool_names as _tool_names
 from kiro_crew.context_assembly import turn as _turn
 from kiro_crew.context_assembly import worker_mcp as _worker_mcp
@@ -939,6 +940,23 @@ def build_message(
         context_groups=store_groups,
     )
 
+    # A re-send after a compaction ranks by the person's own words: the turn's span (or
+    # a transform hook's output) on a turn they wrote, their last request on a turn they
+    # did not (a runner continuation), as skill triggers read nothing there. Only a new
+    # conversation starts the record again: a resume or a replayed history continues
+    # the one it had. An incognito turn keeps no record.
+    _lesson_query = _store_admission.lesson_query(
+        self,
+        None if blocks_reads else session_key,
+        (
+            hook_result.text
+            if hook_result.action == ctx.HOOK_MODIFY
+            else text[user_text_range[0] : user_text_range[1]]
+        ),
+        person_wrote=skill_trigger_text != "",
+        fresh=is_new_session and not resumed and not compressed_history,
+    )
+
     # Post-compaction re-injection: the skills index was lost when the
     # session-start context was compacted. Re-inject it so the model can
     # still discover skills by name/$token/skill_search.
@@ -977,13 +995,7 @@ def build_message(
                 native_launch_sources=native_launch_sources,
                 soul_voice=_soul_voice(),
                 auto_language=auto_reply_language,
-                # The user's own text (or a transform hook's output), never a
-                # dispatcher prefix, ranks the lessons -- as on the per-message path.
-                query_text=(
-                    hook_result.text
-                    if hook_result.action == ctx.HOOK_MODIFY
-                    else text[user_text_range[0] : user_text_range[1]]
-                ),
+                query_text=_lesson_query,
             )
         )
         # A conductor lost the goal-conductor body it read; the index above only
