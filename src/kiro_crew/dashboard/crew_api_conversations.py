@@ -70,7 +70,7 @@ from typing import Any, Final
 
 from aiohttp import web
 
-from kiro_crew import platform_compat
+from kiro_crew import platform_compat, session_mounts
 from kiro_crew.atomic_write import atomic_write, fsync_dir, read_bytes_with_retry
 from kiro_crew.dashboard import crew_api_idempotency as idempotency
 from kiro_crew.dashboard.crew_api_approval_records import set_aside
@@ -138,6 +138,10 @@ FIELDS: Final = (
     "created_by_grant",
     "namespace",
 )
+#: The one field a record holds only when its conversation has its own folders or
+#: tier (``session_mounts``). A build that predates it reads such a record as damaged
+#: and sets it aside, so after a downgrade the conversation is gone, never unconfined.
+WORKSPACE_FIELD: Final = "workspace"
 _SUFFIX: Final = ".json"
 _ASIDE: Final = ".damaged-"
 
@@ -193,8 +197,10 @@ def metadata_refusal(given: Any) -> str | None:
 
 def _checked(raw: Any, conversation_id: str) -> dict[str, Any]:
     """A stored record, or ``ValueError``: a record is never half believed."""
-    if not isinstance(raw, dict) or set(raw) != set(FIELDS):
+    if not isinstance(raw, dict) or set(raw) - {WORKSPACE_FIELD} != set(FIELDS):
         raise ValueError("conversation record has the wrong fields")
+    if WORKSPACE_FIELD in raw:
+        session_mounts.from_record(raw[WORKSPACE_FIELD])
     grant, model, turns = raw["created_by_grant"], raw["model"], raw["turns"]
     if not (
         raw["id"] == conversation_id
@@ -283,7 +289,10 @@ class ConversationStore:
     # ── the records ─────────────────────────────────────────────────────────
 
     def _write(self, record: dict[str, Any]) -> None:
-        serialized = json.dumps({name: record[name] for name in FIELDS}) + "\n"
+        kept = {name: record[name] for name in FIELDS}
+        if WORKSPACE_FIELD in record:
+            kept[WORKSPACE_FIELD] = record[WORKSPACE_FIELD]
+        serialized = json.dumps(kept) + "\n"
         if len(serialized) > MAX_FILE_BYTES:
             # ASCII, so characters are bytes. Never a file that could not be read back.
             raise ValueError("the conversation record is too large to keep")
@@ -311,9 +320,15 @@ class ConversationStore:
             )
 
     def create(
-        self, metadata: dict[str, str], caller: Caller, *, conversation_id: str | None = None
+        self,
+        metadata: dict[str, str],
+        caller: Caller,
+        *,
+        conversation_id: str | None = None,
+        workspace: session_mounts.SessionWorkspace | None = None,
     ) -> dict[str, Any]:
-        """Make and keep a conversation of *caller* with no turn in it."""
+        """Make and keep a conversation of *caller* with no turn in it, running every
+        turn in *workspace* when one is given."""
         now = int(self.clock())
         record = {
             "id": conversation_id if conversation_id is not None else "conv_" + uuid.uuid4().hex,
@@ -325,6 +340,8 @@ class ConversationStore:
             "created_by_grant": caller.grant,
             "namespace": NAMESPACE,
         }
+        if workspace is not None:
+            record[WORKSPACE_FIELD] = session_mounts.to_record(workspace)
         instance = self.instance
         with RETENTION_LOCK, instance.change():
             # Written first: a record that is not written is announced to nobody.
@@ -594,6 +611,8 @@ def served(record: dict[str, Any], busy: bool) -> dict[str, Any]:
     crew: dict[str, Any] = {"title": None, "status": "running" if busy else "idle"}
     if record["model"] is not None:
         crew["model"] = record["model"]
+    if WORKSPACE_FIELD in record:
+        crew.update(session_mounts.served(session_mounts.from_record(record[WORKSPACE_FIELD])))
     return {
         "id": record["id"],
         "object": "conversation",
@@ -662,11 +681,98 @@ async def _create(request: web.Request) -> web.StreamResponse:
     refusal = metadata_refusal(metadata)
     if refusal is not None:
         return _bad(request, refusal)
-    return await idempotency.run_once(request, body, lambda: _created(request, metadata))
+    # Judged inside the call ``run_once`` makes, so a retry of a request that was
+    # answered is answered the same, whatever the folders are now.
+    return await idempotency.run_once(
+        request, body, lambda: _created(request, metadata, body.get("crew"))
+    )
+
+
+#: The status each workspace refusal is answered with; any other code is a 400.
+_WORKSPACE_STATUS: Final = {
+    "workspace_not_granted": 403,
+    "mount_outside_grant": 403,
+    "mount_forbidden": 403,
+    "capability_unavailable": 422,
+}
+#: What ``crew`` may hold on ``POST /v1/conversations``.
+_CREW_FIELDS: Final = frozenset({"sandbox", "mounts", "workdir"})
+
+
+def workspace_roots(credential: Any) -> tuple[str, ...]:
+    """The folders *credential*'s grant may show a conversation; ``()`` for none.
+
+    An installed App's grant gives its App's own data directory: the owner approved
+    that App, its backend already reads and writes there, and a mount there hands its
+    session nothing the App does not have. No other caller has a folder yet. Blocking.
+    """
+    from kiro_crew.dashboard.local_authorization import KIND_INSTALLED
+
+    if credential is None or getattr(credential, "kind", "") != KIND_INSTALLED:
+        return ()
+    app = str(getattr(credential, "app", "") or "")
+    if not app:
+        return ()
+    from kiro_crew.apps.manager_records import app_data_dir
+
+    return (os.path.realpath(app_data_dir(app)),)
+
+
+def workspace_forbidden(credential: Any) -> tuple[str, ...]:
+    """Folders no mount of *credential*'s may hold or sit inside: the data home's masked
+    and read-only leaves and the masks its App declares. Blocking."""
+    from kiro_crew.sandbox_leaves import _CREW_HIDDEN_LEAVES, _CREW_READONLY_LEAVES
+    from kiro_crew.sandbox_tiers import _relocated_crew_targets
+
+    leaves = (*_CREW_HIDDEN_LEAVES, *_CREW_READONLY_LEAVES)
+    app = str(getattr(credential, "app", "") or "")
+    if app:
+        from kiro_crew.apps.credential_masks import declared_crew_leaves_for
+
+        leaves = (*leaves, *declared_crew_leaves_for(app, builtin=False))
+    from kiro_crew.config.paths import config_dir
+
+    home = str(config_dir())
+    targets = [os.path.join(home, leaf) for leaf in leaves] + list(_relocated_crew_targets(leaves))
+    return tuple(dict.fromkeys(os.path.realpath(t) for t in targets))
+
+
+def workspace_requested(crew: Any, credential: Any) -> session_mounts.SessionWorkspace:
+    """The workspace ``crew`` asks for, judged against *credential*'s grant. Blocking.
+
+    Raises :class:`session_mounts.WorkspaceRefused`. ``sandbox`` alone is the tier
+    only, which any caller may ask for: it takes nothing away from the owner.
+    """
+    from kiro_crew.sandbox import credential_mask_applies
+
+    if not isinstance(crew, dict) or not crew or set(crew) - _CREW_FIELDS:
+        raise session_mounts.WorkspaceRefused(
+            "invalid_request", "crew may hold sandbox, mounts and workdir, and must hold one"
+        )
+    sandbox = crew.get("sandbox")
+    if sandbox is not None and sandbox != session_mounts.TIER:
+        raise session_mounts.WorkspaceRefused("invalid_request", "crew.sandbox must be strict")
+    if crew.get("workdir") is not None and crew.get("mounts") is None:
+        raise session_mounts.WorkspaceRefused("invalid_request", "crew.workdir needs crew.mounts")
+    if not credential_mask_applies(session_mounts.TIER):
+        raise session_mounts.WorkspaceRefused(
+            "capability_unavailable", "this Kiro Crew cannot run a conversation in its sandbox"
+        )
+    if crew.get("mounts") is None:
+        return session_mounts.SessionWorkspace()
+    return session_mounts.check_workspace(
+        crew["mounts"],
+        crew.get("workdir"),
+        workspace_roots(credential),
+        forbidden=workspace_forbidden(credential),
+    )
 
 
 def _create_within_limit(
-    store: ConversationStore, metadata: dict[str, Any], caller: Caller
+    store: ConversationStore,
+    metadata: dict[str, Any],
+    caller: Caller,
+    workspace: session_mounts.SessionWorkspace | None = None,
 ) -> dict[str, Any] | None:
     """A new conversation of *caller*; ``None``, with nothing written, when *caller* is a
     grant that already keeps :data:`GRANT_EMPTY_CONVERSATIONS_MAX` with no turn in them.
@@ -678,13 +784,34 @@ def _create_within_limit(
         empty = sum(1 for record in store.listed(caller) if not record["turns"])
         if empty >= GRANT_EMPTY_CONVERSATIONS_MAX:
             return None
-    return store.create(metadata, caller)
+    if workspace is None:
+        return store.create(metadata, caller)
+    return store.create(metadata, caller, workspace=workspace)
 
 
-async def _created(request: web.Request, metadata: dict[str, Any]) -> web.Response:
+async def _created(
+    request: web.Request, metadata: dict[str, Any], crew: Any = None
+) -> web.Response:
     store: ConversationStore = request.app[CONVERSATIONS_KEY]
+    workspace: session_mounts.SessionWorkspace | None = None
+    if crew is not None:
+        try:
+            # Off the loop: each folder is read from disk.
+            workspace = await asyncio.to_thread(
+                workspace_requested, crew, request.get(CREDENTIAL_KEY)
+            )
+        except session_mounts.WorkspaceRefused as refused_ws:
+            await audit(request, CREATE_OPERATION, "status=refused", refused_ws.code)
+            return contract_error(
+                _WORKSPACE_STATUS.get(refused_ws.code, 400),
+                refused_ws.code,
+                refused_ws.message,
+                request_id_for(request),
+            )
     try:
-        record = await asyncio.to_thread(_create_within_limit, store, metadata, caller_of(request))
+        record = await asyncio.to_thread(
+            _create_within_limit, store, metadata, caller_of(request), workspace
+        )
     except (OSError, ValueError) as exc:
         logger.warning("Crew API conversation was not recorded: %s", type(exc).__name__)
         return unavailable(request)

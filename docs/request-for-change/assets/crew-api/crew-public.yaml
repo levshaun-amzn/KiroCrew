@@ -813,7 +813,27 @@ paths:
         carries no Retry-After, and nothing is written. A turn run in one of them or a delete makes room; waiting
         does not, so it is not 429, which SDKs retry by themselves. Requests made at the same moment can each
         take the last place. A turn that starts a conversation is not refused by this limit, and the machine
-        owner has no such limit.'
+        owner has no such limit.
+        Workspace amendment, 2026-12-18, proposed. (1) `crew.sandbox` (only `strict`) runs every turn of the
+        conversation at the strict tier or stricter: it raises the tier this Kiro Crew''s settings and governance
+        give, and never lowers it. Any caller may ask for it. A host that cannot apply its sandbox answers 422
+        capability_unavailable and makes nothing. (2) `crew.mounts` lists folders, each `read` or `read_write`,
+        that every turn sees; `crew.workdir` is the turn''s working directory, a mount or a folder inside one,
+        by default the first `read_write` mount, else the first mount. A conversation with mounts always runs
+        at strict. (3) A mount must sit strictly inside a folder the caller''s grant gives: an installed App''s
+        grant gives the App''s own data directory, and no other caller has one yet (403 workspace_not_granted).
+        Each such folder is hidden from the turn''s processes and only the mounts are opened again, so a turn
+        does not see the folders beside its mounts. (4) A path is absolute, written without `.` or `..`, an
+        existing directory, and goes through no symbolic link (400 mount_is_link); no mount is or holds
+        another; a mount that is outside the grant''s folders is 403 mount_outside_grant, and one that holds a
+        folder the sandbox hides is 403 mount_forbidden. (5) Every turn checks them again against the grant as
+        it is then: a grant that no longer gives the folders is 403 workspace_not_granted, a folder that
+        changed is 409 with its code, and the sandbox refuses to start a process whose folder became another
+        directory since. (6) A turn''s session in a conversation with `crew` reaches no Kiro Crew tool that
+        acts through the gateway, so it starts no work outside its folders. (7) The answer''s `crew` holds
+        `sandbox`, `mounts` and `workdir` as stored; a gateway that predates this amendment ignores the
+        field, so a caller checks that it is there. A brief goes in as a file the app writes into the working
+        directory, and a patch or report comes out as a file the turn writes there.'
       requestBody:
         required: true
         content:

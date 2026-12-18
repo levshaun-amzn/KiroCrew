@@ -705,6 +705,32 @@ def token_auth_middleware(
                     # loopback caller (kiro-cli / MCP) authenticated" from "no
                     # auth ran at all".
                     request["internal_auth"] = True
+                    # A session in a conversation's own folders reaches nothing the
+                    # gateway would do or start for it outside those folders
+                    # (``session_mounts``): its process tree is the whole of it.
+                    from kiro_crew import session_mounts
+
+                    if (
+                        session_mounts.confined(request.headers.get("X-Session-Key", ""))
+                        and path not in session_mounts.ALLOWED_INTERNAL_PATHS
+                    ):
+                        _sel = _sel_fn()
+                        _sel.log_api_access(
+                            caller=_caller,
+                            forwarded=is_proxied_request(request),
+                            operation="internal_auth",
+                            outcome="denied",
+                            source="token_auth",
+                            resources=path,
+                            error="session runs in a conversation workspace",
+                        )
+                        _log_auth(request, "internal", "denied", "workspace session")
+                        return _deny(
+                            request,
+                            "This session runs in its conversation's own folders, so it "
+                            "cannot use Kiro Crew tools that act outside them.",
+                            "workspace_session_refused",
+                        )
                     if path == "/api/chat" or path.startswith("/api/chat/"):
                         from kiro_crew.dashboard.handlers._shared import private_chat_route_refusal
 

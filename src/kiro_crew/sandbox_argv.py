@@ -1674,7 +1674,7 @@ def sandbox_exec_argv(
     # residual instead of implying it. A window gets that same treatment, rather than being
     # dropped: dropping a pinned window would deny the caller the directory it pinned.
     for path_, dev, ino in extra_private_dir_ids:
-        if path_ not in extra_private_dirs:
+        if path_ not in extra_private_dirs and path_ not in extra_readonly_windows:
             continue
         try:
             win_st = os.lstat(path_)
