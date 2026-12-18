@@ -135,6 +135,22 @@ describe('useTheme: installed-theme catalog replay after silent auth recovery', 
     expect(result.current.customThemes).toEqual([])
   })
 
+  it('does not replay when no refresh rotated the session since the read went out, as while the banner is up', async () => {
+    // With the sign-in banner already up, `checkSessionExpired` starts no refresh: a
+    // replay would only send the same refused sign-in, one more denial in the
+    // gateway's audit log. The banner's own recovery reads the catalog again.
+    const { fetchFn } = installRefreshFetch()
+    themesFn.mockRejectedValueOnce(new ApiError(403, 'Session expired', 'Token required', true)).mockResolvedValue(catalog)
+
+    const { result } = await renderBootedTheme()
+    await catalogErrored()
+
+    await new Promise((r) => setTimeout(r, 30))
+    expect(themesFn).toHaveBeenCalledTimes(1)
+    expect(fetchFn).not.toHaveBeenCalled()
+    expect(result.current.customThemesLoadError).toBeNull()
+  })
+
   it('replays at most once — a second auth denial is not retried again', async () => {
     const { settle } = installRefreshFetch()
     themesFn

@@ -16,7 +16,7 @@ import { useThemeSheetsPrewarm } from './themeSheetsPrewarm'
 // bare factory across most of the test corpus, and the replay path below must
 // not depend on exports those mocks never define.
 import { ApiError } from '../api/apiError'
-import { pendingRefresh } from '../api/refreshOnce'
+import { pendingRefresh, sessionRotations } from '../api/refreshOnce'
 import { retryDelayPolicy, retryPolicy } from '../api/queryClient'
 import { reportSeamCollision } from '../apps/seamCollision'
 import { safeGetItem, safeRemoveItem, safeSetItem } from '../utils/safeStorage'
@@ -818,9 +818,15 @@ interface CatalogFetchHooks {
  * (the banner latches only on 401). It is thrown as a plain retryable
  * failure instead, so the boot loop retries and the notice reports it.
  */
-async function awaitRefreshOrThrow(authError: ApiError): Promise<void> {
+async function awaitRefreshOrThrow(authError: ApiError, rotationsBefore: number): Promise<void> {
   const recovery = pendingRefresh()
-  if (!recovery) return
+  // None running: replay only when one rotated the session after the read went
+  // out. With the banner already up the client starts none, and a replay would
+  // only send the same refused sign-in again.
+  if (!recovery) {
+    if (sessionRotations() === rotationsBefore) throw authError
+    return
+  }
   const result = await recovery
   if (result.ok) return
   if (result.status === 401) throw authError
@@ -879,6 +885,7 @@ async function fetchCatalog(hooks: CatalogFetchHooks, replayed = false): Promise
         .catch(() => null)
     : Promise.resolve(null)
   let res: { themes?: Array<{ slug: string; name: string; emoji: string; source?: string }> }
+  const listingSent = sessionRotations()
   try {
     res = await api.themes()
   } catch (e) {
@@ -889,7 +896,7 @@ async function fetchCatalog(hooks: CatalogFetchHooks, replayed = false): Promise
     // notice suppressed and no retry left. Throw instead, so it reaches the notice.
     const refreshable = e instanceof ApiError && e.authRequired && !e.edgeChallenge
     if (replayed || !refreshable) throw e
-    await awaitRefreshOrThrow(e)
+    await awaitRefreshOrThrow(e, listingSent)
     return fetchCatalog(hooks, true)
   }
   if (hooks.superseded()) throw supersededError()
@@ -908,6 +915,7 @@ async function fetchCatalog(hooks: CatalogFetchHooks, replayed = false): Promise
   const dataMap = new Map<string, CustomThemeData>()
   if (early && catalogSlugs.has(early.slug)) dataMap.set(early.slug, early)
   const pending = entries.filter((t) => !dataMap.has(t.slug))
+  const detailsSent = sessionRotations()
   const results = await Promise.allSettled(pending.map((t) => api.themeDetail(t.slug)))
   if (hooks.superseded()) throw supersededError()
   // The cookie can lapse BETWEEN the listing and the details (a gateway restart
@@ -924,7 +932,7 @@ async function fetchCatalog(hooks: CatalogFetchHooks, replayed = false): Promise
     // wait for, so replaying it only spends another round-trip on the same
     // refusal. Throwing surfaces it through the Display panel's notice.
     if (replayed || (denied.reason as ApiError).edgeChallenge) throw denied.reason
-    await awaitRefreshOrThrow(denied.reason)
+    await awaitRefreshOrThrow(denied.reason, detailsSent)
     return fetchCatalog(hooks, true)
   }
   // Only the selected pack's sheets go into the page here: each new sheet
