@@ -44,6 +44,14 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("kiro_crew.cron_script")
 
+#: Said after a ``member_scope_denied`` refusal, whose own text names no call a script
+#: has: what a cron bound to a Bot uses instead of the session calls.
+_BOT_CRON_SESSION_HINT = (
+    "a cron bound to a Bot cannot drive dashboard sessions; "
+    'ctx.notify(text, session="origin") instead starts a turn in the chat that created '
+    "the job, if one did"
+)
+
 
 def _delivered_text(message: object) -> str:
     """The text a ``Done`` or ``Report`` raised with *message* carries.
@@ -252,8 +260,10 @@ class ScriptContext:
         for a scheduled run's tab and is refused with ``not_creator``.
         When ``agent.session_control`` is false the gateway refuses with
         ``session_control_disabled``, and this method raises RuntimeError
-        carrying that code. Raises RuntimeError if the gateway refuses or
-        cannot be reached.
+        carrying that code. A cron bound to a Bot is refused with
+        ``member_scope_denied``; ``notify(text, session="origin")`` instead
+        starts a turn in the chat that created the job, if one did. Raises
+        RuntimeError if the gateway refuses or cannot be reached.
         """
         body = {
             key: value
@@ -283,10 +293,13 @@ class ScriptContext:
         message is redacted the way ``notify()`` redacts its text. When
         ``agent.session_control`` is false the gateway refuses with
         ``session_control_disabled``, and a slot another creator made, the chat
-        that armed the job included, with ``not_creator``; this method raises
-        RuntimeError carrying that code. A *slot* name no session or transcript
-        uses yet opens a new session owned by this cron. Raises RuntimeError if
-        the gateway refuses or cannot be reached.
+        that armed the job included, with ``not_creator``, and a cron bound to
+        a Bot with ``member_scope_denied``; this method raises RuntimeError
+        carrying that code. A Bot's cron uses ``notify(text, session="origin")``
+        instead, which starts a turn in the chat that created the job, if one
+        did. A *slot* name no session or transcript uses yet opens a new session
+        owned by this cron. Raises RuntimeError if the gateway refuses or cannot
+        be reached.
         """
         result = self._post("/api/chat?ws=1", {"slot": slot, "message": redact(message)})
         if not isinstance(result, dict) or "error" in result:
@@ -301,9 +314,12 @@ class ScriptContext:
         one session named and leave the process-global override alone. The
         gateway refuses any other mode, ``yolo`` and ``normal`` included, with
         ``mode_not_allowed``, a slot another creator made with ``not_creator``,
-        a name no live session uses with ``unknown slot``, and the call itself
+        a name no live session uses with ``unknown slot``, the call itself
         with ``session_control_disabled`` while
-        ``agent.session_control`` is false; it audits each call and each refusal.
+        ``agent.session_control`` is false, and a cron bound to a Bot with
+        ``member_scope_denied`` (``notify(text, session="origin")`` instead
+        starts a turn in the chat that created the job, if one did); it audits
+        each call and each refusal.
         The mode is sent as given, so the gateway, not this method, is the one
         place that rule lives. Returns the gateway's receipt, ``{"ok": True,
         "mode": <mode>}``. Raises RuntimeError carrying the gateway's code if it
@@ -384,6 +400,8 @@ class ScriptContext:
     @staticmethod
     def _reason(result: object) -> str:
         if isinstance(result, dict) and result.get("error"):
+            if result.get("code") == "member_scope_denied":
+                return f"{result['error']}; {_BOT_CRON_SESSION_HINT}"
             return str(result["error"])
         return f"unexpected response {json.dumps(result)[:200]}"
 

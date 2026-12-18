@@ -505,6 +505,18 @@ class TestCrewLogAppend:
             ctx.crew_log_append("stock_check", {"price": 1})
 
 
+#: The three session calls the gateway's chat-control gate decides, with the route each posts to.
+_SESSION_CALLS = pytest.mark.parametrize(
+    "method,path,call",
+    [
+        ("POST", "/api/chat/slots", lambda c: c.open_session("Nightly", folder_id="f9")),
+        ("POST", "/api/chat?ws=1", lambda c: c.send_to_session("chat-77", "triage")),
+        ("POST", "/api/chat/mode", lambda c: c.set_session_mode("chat-77", "trust")),
+    ],
+    ids=["open_session", "send_to_session", "set_session_mode"],
+)
+
+
 class TestTheCronCredential:
     def test_an_http_refusal_carries_status_and_body(self, ctx, gateway):
         """A 403 body names the remedy; ``HTTP Error 403: Forbidden`` alone does not."""
@@ -516,15 +528,7 @@ class TestTheCronCredential:
         with pytest.raises(RuntimeError, match="403.*Token required"):
             ctx.list_session_folders()
 
-    @pytest.mark.parametrize(
-        "method,path,call",
-        [
-            ("POST", "/api/chat/slots", lambda c: c.open_session("Nightly", folder_id="f9")),
-            ("POST", "/api/chat?ws=1", lambda c: c.send_to_session("chat-77", "triage")),
-            ("POST", "/api/chat/mode", lambda c: c.set_session_mode("chat-77", "trust")),
-        ],
-        ids=["open_session", "send_to_session", "set_session_mode"],
-    )
+    @_SESSION_CALLS
     def test_a_switched_off_gateway_refusal_names_its_code(self, ctx, gateway, method, path, call):
         """The gateway owns the switch. The method surfaces its refusal code."""
         body = json.dumps(
@@ -542,6 +546,29 @@ class TestTheCronCredential:
 
         (req,) = gateway.seen
         assert req.get_header("X-session-key") == f"cron:{_JOB}"
+
+    @_SESSION_CALLS
+    def test_a_bot_bound_cron_refusal_names_what_to_use_instead(
+        self, ctx, gateway, method, path, call
+    ):
+        """The gateway's ``member_scope_denied`` text names no call a script can make."""
+        body = json.dumps(
+            {
+                "error": "This operation requires the owner. Use the member's scoped tools "
+                "instead.",
+                "code": "member_scope_denied",
+            }
+        ).encode()
+        gateway.answers[(method, path)] = urllib.error.HTTPError(
+            f"http://127.0.0.1:7788{path}", 403, "Forbidden", {}, io.BytesIO(body)
+        )
+
+        with pytest.raises(RuntimeError) as refused:
+            call(ctx)
+
+        assert "member_scope_denied" in str(refused.value)
+        assert "a cron bound to a Bot" in str(refused.value)
+        assert 'ctx.notify(text, session="origin")' in str(refused.value)
 
     def test_a_transport_failure_raises(self, ctx, gateway):
         gateway.answers[("POST", "/api/chat/slots")] = OSError("connection refused")
