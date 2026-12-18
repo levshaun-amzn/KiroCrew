@@ -47,6 +47,21 @@ host_denied: frozenset[str] = frozenset()
 host_grants: dict[str, dict[str, dict[str, Any]]] = {}
 
 
+def workflows_on(orch: Any) -> bool:
+    """Whether Kiro Workflows can run at all, read per message from the live config
+    (else *orch*'s): every channel server's delivery passes it as ``hold_under_grants``.
+
+    A workflow step follows its chat's Trust or YOLO whatever turn started the
+    run, so while the switch is on a chat message is held under either grant.
+    shortcut: holds every chat under a grant, not only one that starts a run;
+    drop it once a run keeps the mark of the turn that started it.
+    """
+    from kiro_crew.config import live
+    from kiro_crew.kas_workflows.engine import kas_workflows_enabled
+
+    return kas_workflows_enabled(live.snapshot() or orch._cfg)
+
+
 def preview_at_start() -> bool:
     """Whether this gateway started with the ``slack_v2`` switch on and in force."""
     return started_with_preview
@@ -169,19 +184,6 @@ async def start_channel_host(orch: Any, permitted: Callable[[str], bool]) -> Non
 
     members = {s.name: s.policy_member for s in allowed}
 
-    def workflows_on() -> bool:
-        """Whether Kiro Workflows can run at all, read per message from the live config.
-
-        A workflow step follows its chat's Trust or YOLO whatever turn started the
-        run, so while the switch is on a chat message is held under either grant.
-        shortcut: holds every chat under a grant, not only one that starts a run;
-        drop it once a run keeps the mark of the turn that started it.
-        """
-        from kiro_crew.config import live
-        from kiro_crew.kas_workflows.engine import kas_workflows_enabled
-
-        return kas_workflows_enabled(live.snapshot() or orch._cfg)
-
     async def deliver(server: str, bot: str, session_key: str, event: dict[str, Any]) -> bool | str:
         admitted = await admit(permitted, members[server], event)
         if admitted is not True:
@@ -190,7 +192,7 @@ async def start_channel_host(orch: Any, permitted: Callable[[str], bool]) -> Non
             lambda: orch.dashboard_state,
             session_key,
             event_text(server, event),
-            hold_under_grants=workflows_on(),
+            hold_under_grants=workflows_on(orch),
         )
 
     async def conversation_ok(member: str, conversation: str) -> bool:
