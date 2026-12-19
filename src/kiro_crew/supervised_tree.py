@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import errno
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
@@ -66,6 +67,26 @@ STOP_GRACE_SECS = 2.0
 #: Linux's name for the program this process runs, the file itself, not a path to it.
 _RUNNING_PROGRAM = "/proc/self/exe"
 
+#: The file names of a Linux dynamic loader: ``ld-linux-x86-64.so.2``,
+#: ``ld-linux-aarch64.so.1``, ``ld-musl-x86_64.so.1``, ``ld-2.26.so``, ``ld.so``.
+_LOADER_NAME = re.compile(r"ld(?:[-.][\w.-]*)?\.so(?:\.\d+)*")
+
+
+def _runs_under_a_loader() -> bool:
+    """Whether this process's program is the dynamic loader, not the interpreter.
+
+    A runtime that starts Python as ``ld-linux-x86-64.so.2 --library-path ... python``
+    (the Brazil-built runtime of an internal edition does) runs the loader as its
+    program, so ``/proc/self/exe`` names the loader. Started with ``-I -S -c ...`` the
+    loader reads ``-I`` as the program to load and fails with ``error while loading
+    shared libraries: -I``, so every start that takes it would fail.
+    """
+    try:
+        name = os.path.basename(os.readlink(_RUNNING_PROGRAM))
+    except OSError:
+        return False
+    return _LOADER_NAME.fullmatch(name) is not None
+
 
 def can_stop_a_tree() -> bool:
     """Whether the supervisor is here and can pin a member before it signals one (POSIX)."""
@@ -84,13 +105,20 @@ def supervisor_interpreter() -> str:
     reads no environment's ``pyvenv.cfg``, which the account can write too and which names
     the folder the standard library comes from, and with ``-I -S`` no site folder: it runs
     the standard library of that program's own runtime. Where there is no ``/proc``
-    (macOS, Windows, a Linux without it mounted) it is ``sys.executable``.
+    (macOS, Windows, a Linux without it mounted) it is ``sys.executable``, and so it is
+    where ``/proc/self/exe`` names the dynamic loader that started this interpreter
+    (:func:`_runs_under_a_loader`): that runtime's ``sys.executable`` is its own start
+    script or interpreter, which loads the interpreter the same way.
 
     Not covered: a runtime the account owns (a standalone or uv-managed Python), whose
     standard library and shared library the sandbox leaves writable as for every start of
-    the gateway, the same install-root scope.
+    the gateway, the same install-root scope. Under a loader the starts take the path
+    ``sys.executable`` names. Shortcut: such a runtime is an installed edition's own
+    folder, not a virtual environment, so no ``bin/python`` of the account's
+    environment is in play; revisit if a loader-started runtime ever runs from a
+    virtual environment.
     """
-    if sys.platform == "linux" and os.path.exists(_RUNNING_PROGRAM):
+    if sys.platform == "linux" and os.path.exists(_RUNNING_PROGRAM) and not _runs_under_a_loader():
         return _RUNNING_PROGRAM
     return sys.executable
 
