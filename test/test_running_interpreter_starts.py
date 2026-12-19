@@ -48,8 +48,9 @@ from kiro_crew.testing.wait import FALLBACK_TIMEOUT_SECS
 pytestmark = pytest.mark.xdist_group(name="running_interpreter_starts")
 
 names_the_running_program = pytest.mark.skipif(
-    sys.platform != "linux" or not os.path.exists("/proc/self/exe"),
-    reason="only Linux names the program a process runs, at /proc/self/exe",
+    supervised_tree.supervisor_interpreter() != "/proc/self/exe",
+    reason="only Linux names the program a process runs, at /proc/self/exe, and only "
+    "where that program is the interpreter rather than the dynamic loader",
 )
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX spawns only")
 
@@ -445,6 +446,86 @@ def test_without_proc_every_start_keeps_the_path_this_process_started_from(
         assert argv[0] == sys.executable
     finally:
         os.unlink(sandbox._launcher_script_of(argv))
+
+
+@posix_only
+@pytest.mark.parametrize(
+    "loader",
+    [
+        "ld-linux-x86-64.so.2",
+        "ld-linux-aarch64.so.1",
+        "ld-musl-x86_64.so.1",
+        "ld-2.26.so",
+        "ld.so",
+    ],
+)
+def test_under_a_dynamic_loader_every_start_keeps_the_path_this_process_started_from(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, loader: str
+) -> None:
+    """A runtime started as ``ld-linux... --library-path ... python`` runs the loader, so
+    ``/proc/self/exe`` names it; the loader would read ``-I`` as the program to load,
+    and the starts keep ``sys.executable`` instead."""
+    (tmp_path / loader).write_bytes(b"")
+    running = tmp_path / "exe"
+    running.symlink_to(tmp_path / loader)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(supervised_tree, "_RUNNING_PROGRAM", str(running))
+    monkeypatch.setattr(sandbox, "_SHIM_ARGV_CACHE", {})
+    assert supervised_tree.supervisor_interpreter() == sys.executable
+    assert supervised_tree.running_interpreter_path() == sys.executable
+    assert sandbox.spawn_shim_argv(sandbox.RLIMIT_PROFILE_TOOL)[0] == sys.executable
+
+
+@posix_only
+@pytest.mark.parametrize("program", ["python3.12", "ldconfig", "ld", "lld.so"])
+def test_a_program_that_is_not_a_loader_is_not_taken_for_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, program: str
+) -> None:
+    (tmp_path / program).write_bytes(b"")
+    running = tmp_path / "exe"
+    running.symlink_to(tmp_path / program)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(supervised_tree, "_RUNNING_PROGRAM", str(running))
+    assert supervised_tree.supervisor_interpreter() == str(running)
+
+
+_LOADERS = ("/lib64/ld-linux-x86-64.so.2", "/lib/ld-linux-aarch64.so.1")
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or not any(os.path.exists(path) for path in _LOADERS),
+    reason="needs a glibc Linux dynamic loader",
+)
+def test_a_limited_spawn_starts_when_the_interpreter_runs_under_the_loader(
+    tmp_path: Path,
+) -> None:
+    """The real case: an interpreter the loader starts runs a limited spawn to the end."""
+    loader = next(path for path in _LOADERS if os.path.exists(path))
+    src = os.path.dirname(os.path.dirname(supervised_tree.__file__))
+    code = (
+        "import sys\n"
+        "from kiro_crew import sandbox, supervised_tree\n"
+        "done = sandbox.run_limited(['/bin/sh', '-c', 'echo started'],"
+        " env={'PATH': '/usr/bin:/bin'}, capture_output=True, text=True)\n"
+        "print(done.returncode, done.stdout.strip(), done.stderr.strip())\n"
+        "assert supervised_tree.supervisor_interpreter() == sys.executable\n"
+    )
+    env = {
+        **_ENV,
+        "HOME": str(tmp_path),
+        "PYTHONPATH": os.pathsep.join([src, *(path for path in sys.path if path)]),
+    }
+    done = subprocess.run(  # noqa: S603 - fixed argv, test-local
+        [loader, os.path.realpath(sys.executable), "-c", code],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=FALLBACK_TIMEOUT_SECS,
+        check=False,
+    )
+    assert done.stdout.startswith("0 started"), (done.stdout, done.stderr)
+    assert done.returncode == 0, done.stderr
 
 
 @names_the_running_program
